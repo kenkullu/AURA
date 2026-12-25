@@ -26,6 +26,7 @@ class VoiceController:
 
         self.processing_lock = threading.Lock()
         self.processing = False
+        self.speaking = False
         self.running = False
 
         self.stop_event = threading.Event()
@@ -34,13 +35,27 @@ class VoiceController:
             on_start=self.start_recording,
             on_stop=self.stop_recording,
             on_exit=self.request_exit,
+            on_interrupt=self.interrupt_speech,
             logger=self.logger,
         )
 
     def request_exit(self):
         """Request a clean exit from voice mode."""
+
         self.logger.info("Voice mode exit requested.")
         self.stop_event.set()
+        self.tts.stop()
+
+    def interrupt_speech(self):
+        """Interrupt AURA if it is currently speaking."""
+
+        if not self.speaking:
+            self.logger.info("AURA is not speaking. Nothing to interrupt.")
+            return
+
+        self.logger.info("Interrupting AURA speech.")
+        self.tts.stop()
+        print("\nAURA: Speech interrupted.")
 
     def start_recording(self):
         if not self.running:
@@ -98,7 +113,12 @@ class VoiceController:
             print(f"\nAURA: {response}")
             print("\nAURA: Speaking...")
 
-            self.tts.speak(response)
+            self.speaking = True
+
+            try:
+                self.tts.speak(response)
+            finally:
+                self.speaking = False
 
         except Exception:
             self.logger.exception("Voice processing failed.")
@@ -124,6 +144,7 @@ class VoiceController:
         print("================================")
         print("Hold F8 to speak.")
         print("Release F8 when finished.")
+        print("Press F9 to interrupt AURA.")
         print("Press ESC or CTRL + C to exit.")
         print("--------------------------------")
 
@@ -135,6 +156,7 @@ class VoiceController:
         self.stop_event.set()
 
         self.listener.stop()
+        self.tts.stop()
         self.recorder.close()
 
         self.logger.info("AURA voice controller stopped.")

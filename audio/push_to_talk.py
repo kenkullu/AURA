@@ -6,7 +6,7 @@ from pynput import keyboard
 
 
 class PushToTalk:
-    """Global F8 push-to-talk listener with ESC exit."""
+    """F8 push-to-talk, F9 speech interruption, ESC exit."""
 
     def __init__(
         self,
@@ -14,19 +14,21 @@ class PushToTalk:
         on_stop: Callable[[], None],
         logger: Optional[logging.Logger] = None,
         on_exit: Optional[Callable[[], None]] = None,
+        on_interrupt: Optional[Callable[[], None]] = None,
     ):
         self.on_start = on_start
         self.on_stop = on_stop
         self.on_exit = on_exit
+        self.on_interrupt = on_interrupt
         self.logger = logger or logging.getLogger("AURA")
 
         self.listener = None
         self.recording = False
+        self.interrupt_pressed = False
         self.lock = threading.Lock()
         self.stopped = False
 
     def _on_press(self, key):
-        # ESC exits voice mode.
         if key == keyboard.Key.esc:
             self.logger.info("ESC pressed. Exiting voice mode.")
 
@@ -38,7 +40,24 @@ class PushToTalk:
 
             return False
 
-        # F8 starts recording.
+        if key == keyboard.Key.f9:
+            callback = None
+
+            with self.lock:
+                if not self.interrupt_pressed and not self.stopped:
+                    self.interrupt_pressed = True
+                    callback = self.on_interrupt
+
+            if callback:
+                self.logger.info("F9 pressed. Speech interruption requested.")
+
+                try:
+                    callback()
+                except Exception:
+                    self.logger.exception("Speech interruption failed.")
+
+            return
+
         if key != keyboard.Key.f8:
             return
 
@@ -61,6 +80,11 @@ class PushToTalk:
                 self.logger.exception("Could not start recording.")
 
     def _on_release(self, key):
+        if key == keyboard.Key.f9:
+            with self.lock:
+                self.interrupt_pressed = False
+            return
+
         if key != keyboard.Key.f8:
             return
 
@@ -84,6 +108,7 @@ class PushToTalk:
             return
 
         self.stopped = False
+        self.interrupt_pressed = False
 
         self.listener = keyboard.Listener(
             on_press=self._on_press,
@@ -91,7 +116,10 @@ class PushToTalk:
         )
 
         self.listener.start()
-        self.logger.info("Hold F8 to speak. Press ESC to exit.")
+
+        self.logger.info(
+            "Hold F8 to speak. Press F9 to interrupt. Press ESC to exit."
+        )
 
     def stop(self):
         with self.lock:
