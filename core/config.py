@@ -19,12 +19,33 @@ class LLMConfig(BaseModel):
     num_ctx: int = Field(default=8192, ge=512, le=131072)
     timeout: int = Field(default=120, gt=0)
 
+
+class STTConfig(BaseModel):
+    provider: str = "faster_whisper"
+    model: str = "base"
+    device: str = "cpu"
+    compute_type: str = "int8"
+    language: Optional[str] = "en"
+    beam_size: int = Field(default=5, ge=1, le=10)
+    vad_filter: bool = True
+
+class TTSConfig(BaseModel):
+    provider: str = "piper"
+    model_path: str = "models/voices/en_US-lessac-medium.onnx"
+    speaker: int = Field(default=0, ge=0)
+    length_scale: float = Field(default=1.0, gt=0)
+    volume: float = Field(default=1.0, ge=0, le=1)
+    sentence_silence: float = Field(default=0.2, ge=0)
+
 class AudioConfig(BaseModel):
     input_device: Optional[int] = None
     output_device: Optional[int] = None
-    sample_rate: int = 16000
-    channels: int = 1
+    sample_rate: int = Field(default=16000, gt=0)
+    channels: int = Field(default=1, gt=0)
     push_to_talk_key: str = "ctrl+space"
+    stt: STTConfig = Field(default_factory=STTConfig)
+
+    tts: TTSConfig = Field(default_factory=TTSConfig)
 
 
 class AssistantConfig(BaseModel):
@@ -56,9 +77,11 @@ def load_config(path: str = "config.yaml") -> AURAConfig:
     config_path = Path(path)
 
     if not config_path.exists():
-        raise FileNotFoundError(f"Configuration file not found: {config_path}")
+        raise FileNotFoundError(
+            f"Configuration file not found: {config_path}"
+        )
 
     with config_path.open("r", encoding="utf-8") as file:
         raw_config = yaml.safe_load(file) or {}
 
-    return AURAConfig.model_validate(raw_config)
+    return AURAConfig.model_validate(raw_config)  

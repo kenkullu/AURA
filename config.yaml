@@ -12,11 +12,20 @@ llm:
   timeout: 120
 
 audio:
-  input_device: null
+  input_device: 1
   output_device: null
   sample_rate: 16000
   channels: 1
-  push_to_talk_key: "ctrl+space"
+  push_to_talk_key: "f8"
+
+  stt:
+    provider: faster_whisper
+    model: base
+    device: cpu
+    compute_type: int8
+    language: en
+    beam_size: 5
+    vad_filter: true
 
 assistant:
   wake_word_enabled: false
