@@ -4,6 +4,7 @@ from unittest.mock import patch
 import tools.registry as registry
 
 from tools.registry import execute_tool
+from memory.service import MemoryService
 
 
 @pytest.fixture(autouse=True)
@@ -11,6 +12,21 @@ def reset_app_launch_state():
     registry._last_app_launch.clear()
     yield
     registry._last_app_launch.clear()
+
+
+@pytest.fixture
+def test_memory(monkeypatch, tmp_path):
+    """Use a temporary database instead of AURA's real memory database."""
+
+    service = MemoryService(str(tmp_path / "test_memory.db"))
+
+    monkeypatch.setattr(
+        registry,
+        "get_memory_service",
+        lambda: service
+    )
+
+    return service
 
 
 def test_calculator():
@@ -188,3 +204,105 @@ def test_application_can_launch_after_cooldown(monkeypatch):
     assert first == "Opening chrome."
     assert second == "Opening chrome."
     assert mock_popen.call_count == 2
+
+
+# Memory tool tests
+
+
+def test_remember_memory(test_memory):
+    result = execute_tool(
+        "remember_memory",
+        {
+            "category": "preference",
+            "content": "I prefer Python."
+        }
+    )
+
+    assert result["success"] is True
+    assert result["memory_id"] > 0
+
+    saved = test_memory.get_all()
+
+    assert len(saved) == 1
+    assert saved[0]["content"] == "I prefer Python."
+
+
+def test_search_memories(test_memory):
+    test_memory.remember(
+        "skill",
+        "I know Python and C++."
+    )
+
+    results = execute_tool(
+        "search_memories",
+        {"query": "Python"}
+    )
+
+    assert len(results) == 1
+    assert results[0]["content"] == "I know Python and C++."
+
+
+def test_list_memories(test_memory):
+    test_memory.remember("skill", "I know Python.")
+    test_memory.remember("project", "I am building AURA.")
+
+    results = execute_tool("list_memories", {})
+
+    assert len(results) == 2
+
+
+def test_remember_memory_rejects_extra_arguments(test_memory):
+    with pytest.raises(ValueError):
+        execute_tool(
+            "remember_memory",
+            {
+                "category": "skill",
+                "content": "Python",
+                "command": "whoami"
+            }
+        )
+
+
+def test_remember_memory_rejects_non_string_arguments(test_memory):
+    with pytest.raises(ValueError):
+        execute_tool(
+            "remember_memory",
+            {
+                "category": "skill",
+                "content": 123
+            }
+        )
+
+
+def test_search_memories_rejects_extra_arguments(test_memory):
+    with pytest.raises(ValueError):
+        execute_tool(
+            "search_memories",
+            {
+                "query": "Python",
+                "command": "whoami"
+            }
+        )
+
+
+def test_memory_tools_reject_when_memory_disabled(monkeypatch):
+    class DisabledMemoryConfig:
+        enabled = False
+
+    class DisabledConfig:
+        memory = DisabledMemoryConfig()
+
+    monkeypatch.setattr(
+        registry,
+        "load_config",
+        lambda: DisabledConfig()
+    )
+
+    with pytest.raises(RuntimeError, match="memory is disabled"):
+        execute_tool(
+            "remember_memory",
+            {
+                "category": "skill",
+                "content": "Python"
+            }
+        )

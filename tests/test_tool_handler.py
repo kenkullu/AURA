@@ -99,3 +99,37 @@ def test_non_object_arguments_rejected(handler):
     output = json.loads(results[0]["content"])
 
     assert output["success"] is False
+import pytest
+from providers.tool_handler import ToolHandler
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Remember that I prefer Python.",
+        "Please remember my project details.",
+        "Can you remember my preferences?",
+        "I want you to remember this goal.",
+        "Save this information.",
+        "Store that information.",
+    ],
+)
+def test_explicit_memory_save_intent_allowed(message):
+    assert ToolHandler.has_explicit_save_intent(message) is True
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "What do you remember about my project?",
+        "Don't remember this.",
+        "Do not save this information.",
+        "Never store this.",
+        "Forget this information.",
+        "Hello, how are you?",
+        "",
+    ],
+)
+def test_memory_save_intent_rejected(message):
+    assert ToolHandler.has_explicit_save_intent(message) is False
+

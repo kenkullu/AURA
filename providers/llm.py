@@ -39,7 +39,9 @@ class LLMProvider:
                 "type": "function",
                 "function": {
                     "name": "get_system_info",
-                    "description": "Returns system information including CPU and RAM usage.",
+                    "description": (
+                        "Returns system information including CPU and RAM usage."
+                    ),
                     "parameters": {
                         "type": "object",
                         "properties": {},
@@ -58,10 +60,83 @@ class LLMProvider:
                         "properties": {
                             "expression": {
                                 "type": "string",
-                                "description": "Mathematical expression to calculate."
+                                "description": (
+                                    "Mathematical expression to calculate."
+                                )
                             }
                         },
                         "required": ["expression"],
+                        "additionalProperties": False
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "remember_memory",
+                    "description": (
+                        "Save information to persistent memory ONLY "
+                        "when the user explicitly asks AURA to remember "
+                        "or save it."
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "category": {
+                                "type": "string",
+                                "description": (
+                                    "Memory category, such as preference, "
+                                    "skill, project, or goal."
+                                )
+                            },
+                            "content": {
+                                "type": "string",
+                                "description": (
+                                    "Information the user explicitly "
+                                    "asked AURA to remember."
+                                )
+                            }
+                        },
+                        "required": ["category", "content"],
+                        "additionalProperties": False
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "search_memories",
+                    "description": (
+                        "Search AURA's persistent memories for information "
+                        "relevant to the user's question."
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "query": {
+                                "type": "string",
+                                "description": (
+                                    "Keywords to search for in saved memories."
+                                )
+                            }
+                        },
+                        "required": ["query"],
+                        "additionalProperties": False
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "list_memories",
+                    "description": (
+                        "Retrieve all memories saved in AURA's "
+                        "persistent memory."
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {},
+                        "required": [],
                         "additionalProperties": False
                     }
                 }
@@ -149,8 +224,11 @@ class LLMProvider:
                     iteration + 1
                 )
 
+                # Pass the original user message so the handler
+                # can verify explicit permission before saving memory.
                 tool_results = self.tool_handler.execute_tool_calls(
-                    tool_calls
+                    tool_calls,
+                    user_message=message
                 )
 
                 self.messages.extend(tool_results)
