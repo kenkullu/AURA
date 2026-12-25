@@ -2,6 +2,7 @@ import httpx
 
 from core.config import load_config
 from core.logger import setup_logger
+from providers.tool_handler import ToolHandler
 
 
 class LLMProvider:
@@ -14,19 +15,63 @@ class LLMProvider:
         self.timeout = self.config.llm.timeout
 
         self.messages = []
+        self.tool_handler = ToolHandler()
 
-    def chat(self, message: str) -> str:
-        if not message.strip():
-            raise ValueError("Message cannot be empty.")
+        self.max_tool_iterations = (
+            self.config.assistant.max_tool_iterations
+        )
 
-        self.messages.append({
-            "role": "user",
-            "content": message
-        })
+        self.tools = [
+            {
+                "type": "function",
+                "function": {
+                    "name": "get_current_time",
+                    "description": "Returns the current local system time.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {},
+                        "required": [],
+                        "additionalProperties": False
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "get_system_info",
+                    "description": "Returns system information including CPU and RAM usage.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {},
+                        "required": [],
+                        "additionalProperties": False
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "calculate",
+                    "description": "Safely evaluates a mathematical expression.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "expression": {
+                                "type": "string",
+                                "description": "Mathematical expression to calculate."
+                            }
+                        },
+                        "required": ["expression"],
+                        "additionalProperties": False
+                    }
+                }
+            }
+        ]
 
+    def _request_qwen(self, messages, use_tools=True):
         payload = {
             "model": self.model,
-            "messages": self.messages,
+            "messages": messages,
             "temperature": self.config.llm.temperature,
             "max_tokens": 512,
             "chat_template_kwargs": {
@@ -34,20 +79,103 @@ class LLMProvider:
             }
         }
 
+        if use_tools:
+            payload["tools"] = self.tools
+            payload["tool_choice"] = "auto"
+
+        response = httpx.post(
+            f"{self.base_url}/chat/completions",
+            json=payload,
+            timeout=self.timeout
+        )
+
+        response.raise_for_status()
+
+        data = response.json()
+
+        return data["choices"][0]["message"]
+
+    def chat(self, message: str) -> str:
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError("Message cannot be empty.")
+
+        # Save the original conversation length for rollback.
+        history_length = len(self.messages)
+
+        self.messages.append({
+            "role": "user",
+            "content": message
+        })
+
         try:
-            response = httpx.post(
-                f"{self.base_url}/chat/completions",
-                json=payload,
-                timeout=self.timeout
+            for iteration in range(self.max_tool_iterations):
+
+                assistant_message = self._request_qwen(
+                    self.messages,
+                    use_tools=True
+                )
+
+                if not isinstance(assistant_message, dict):
+                    raise RuntimeError(
+                        "Invalid response received from Qwen."
+                    )
+
+                tool_calls = assistant_message.get("tool_calls")
+
+                if not tool_calls:
+                    content = assistant_message.get("content")
+
+                    if not isinstance(content, str) or not content.strip():
+                        raise RuntimeError(
+                            "Model returned an empty response."
+                        )
+
+                    content = content.strip()
+
+                    self.messages.append({
+                        "role": "assistant",
+                        "content": content
+                    })
+
+                    self.logger.info("LLM response received.")
+
+                    return content
+
+                self.messages.append(assistant_message)
+
+                self.logger.info(
+                    "Qwen requested %s tool(s). Round %s.",
+                    len(tool_calls),
+                    iteration + 1
+                )
+
+                tool_results = self.tool_handler.execute_tool_calls(
+                    tool_calls
+                )
+
+                self.messages.extend(tool_results)
+
+            # Tool iteration limit reached.
+            # Request a final response without allowing more tools.
+
+            self.logger.warning("Tool iteration limit reached.")
+
+            final_message = self._request_qwen(
+                self.messages,
+                use_tools=False
             )
 
-            response.raise_for_status()
+            if not isinstance(final_message, dict):
+                raise RuntimeError(
+                    "Invalid final response received from Qwen."
+                )
 
-            data = response.json()
-            content = data["choices"][0]["message"]["content"]
+            content = final_message.get("content")
 
-            if not content:
-                raise RuntimeError("Model returned an empty response.")
+            if not isinstance(content, str) or not content.strip():
+                raise RuntimeError(
+                    "Qwen returned an empty final response."
+                )
 
             content = content.strip()
 
@@ -56,22 +184,18 @@ class LLMProvider:
                 "content": content
             })
 
-            self.logger.info("LLM response received.")
+            self.logger.info("Final LLM response received.")
 
             return content
 
-        except httpx.HTTPError:
-            self.messages.pop()
-            self.logger.exception("LLM API request failed.")
-            raise
+        except Exception:
+            # Restore conversation to its original state.
+            del self.messages[history_length:]
 
-        except (KeyError, IndexError, TypeError):
-            self.messages.pop()
-            self.logger.exception("Unexpected LLM API response.")
-            raise RuntimeError("Invalid response received from Qwen.")
+            self.logger.exception(
+                "LLM request or tool execution failed."
+            )
 
-        except RuntimeError:
-            self.messages.pop()
             raise
 
     def reset_conversation(self):
