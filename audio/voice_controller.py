@@ -1,3 +1,4 @@
+
 import logging
 import threading
 from typing import Optional
@@ -6,11 +7,12 @@ from audio.push_to_talk import PushToTalk
 from audio.recorder import AudioRecorder
 from audio.stt import SpeechToText
 from audio.tts import TextToSpeech
+from core.router import route_command
 from providers.llm import LLMProvider
 
 
 class VoiceController:
-    """Connects push-to-talk, Whisper, Qwen and Piper."""
+    """Connects push-to-talk, Whisper, Qwen, Piper and fast commands."""
 
     def __init__(
         self,
@@ -50,11 +52,14 @@ class VoiceController:
         """Interrupt AURA if it is currently speaking."""
 
         if not self.speaking:
-            self.logger.info("AURA is not speaking. Nothing to interrupt.")
+            self.logger.info(
+                "AURA is not speaking. Nothing to interrupt."
+            )
             return
 
         self.logger.info("Interrupting AURA speech.")
         self.tts.stop()
+
         print("\nAURA: Speech interrupted.")
 
     def start_recording(self):
@@ -72,8 +77,12 @@ class VoiceController:
             print("\nAURA: Listening...")
 
         except Exception:
-            self.logger.exception("Could not start voice recording.")
-            print("\nAURA: Microphone error. Check the logs.")
+            self.logger.exception(
+                "Could not start voice recording."
+            )
+            print(
+                "\nAURA: Microphone error. Check the logs."
+            )
 
     def stop_recording(self):
         if not self.running:
@@ -102,13 +111,29 @@ class VoiceController:
             recognized_text = self.stt.transcribe(audio)
 
             if not recognized_text:
-                print("\nAURA: Sorry, I couldn't understand that.")
+                print(
+                    "\nAURA: Sorry, I couldn't understand that."
+                )
                 return
 
             print(f"\nYou: {recognized_text}")
-            print("\nAURA: Thinking...")
 
-            response = self.llm.chat(recognized_text)
+            response = route_command(recognized_text)
+
+            if response == "stop":
+                self.tts.stop()
+                response = "Okay, stopping."
+
+            elif response is not None:
+                self.logger.info(
+                    "Fast command executed successfully."
+                )
+
+                print("\nAURA: Fast command detected.")
+
+            else:
+                print("\nAURA: Thinking...")
+                response = self.llm.chat(recognized_text)
 
             print(f"\nAURA: {response}")
             print("\nAURA: Speaking...")
@@ -117,12 +142,19 @@ class VoiceController:
 
             try:
                 self.tts.speak(response)
+
             finally:
                 self.speaking = False
 
         except Exception:
-            self.logger.exception("Voice processing failed.")
-            print("\nAURA: Something went wrong. Check logs/aura.log.")
+            self.logger.exception(
+                "Voice processing failed."
+            )
+
+            print(
+                "\nAURA: Something went wrong. "
+                "Check logs/aura.log."
+            )
 
         finally:
             self.processing = False
@@ -135,7 +167,9 @@ class VoiceController:
         self.running = True
         self.stop_event.clear()
 
-        self.logger.info("AURA voice controller starting.")
+        self.logger.info(
+            "AURA voice controller starting."
+        )
 
         self.listener.start()
 
@@ -159,4 +193,6 @@ class VoiceController:
         self.tts.stop()
         self.recorder.close()
 
-        self.logger.info("AURA voice controller stopped.")
+        self.logger.info(
+            "AURA voice controller stopped."
+        )

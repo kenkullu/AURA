@@ -1,6 +1,16 @@
 import pytest
+from unittest.mock import patch
+
+import tools.registry as registry
 
 from tools.registry import execute_tool
+
+
+@pytest.fixture(autouse=True)
+def reset_app_launch_state():
+    registry._last_app_launch.clear()
+    yield
+    registry._last_app_launch.clear()
 
 
 def test_calculator():
@@ -53,3 +63,128 @@ def test_large_exponent_rejected():
             "calculate",
             {"expression": "2 ** 100"}
         )
+
+
+def test_open_application():
+    with patch("tools.registry.Path.is_file", return_value=True):
+        with patch("tools.registry.subprocess.Popen") as mock_popen:
+            result = execute_tool(
+                "open_application",
+                {"name": "chrome"}
+            )
+
+    assert result == "Opening chrome."
+    mock_popen.assert_called_once()
+
+
+def test_open_application_rejects_unknown_app():
+    with pytest.raises(ValueError):
+        execute_tool(
+            "open_application",
+            {"name": "powershell"}
+        )
+
+
+def test_open_application_rejects_missing_executable():
+    with patch("tools.registry.Path.is_file", return_value=False):
+        with pytest.raises(FileNotFoundError):
+            execute_tool(
+                "open_application",
+                {"name": "chrome"}
+            )
+
+
+def test_open_application_rejects_extra_arguments():
+    with pytest.raises(ValueError):
+        execute_tool(
+            "open_application",
+            {
+                "name": "chrome",
+                "command": "whoami"
+            }
+        )
+
+
+def test_duplicate_application_launch_blocked(monkeypatch):
+    clock = [10.0]
+
+    monkeypatch.setattr(
+        registry.time,
+        "monotonic",
+        lambda: clock[0]
+    )
+
+    with patch("tools.registry.Path.is_file", return_value=True):
+        with patch("tools.registry.subprocess.Popen") as mock_popen:
+
+            first = execute_tool(
+                "open_application",
+                {"name": "chrome"}
+            )
+
+            clock[0] = 11.0
+
+            second = execute_tool(
+                "open_application",
+                {"name": "chrome"}
+            )
+
+    assert first == "Opening chrome."
+    assert "Duplicate launch ignored" in second
+    assert mock_popen.call_count == 1
+
+
+def test_different_applications_can_launch_immediately(monkeypatch):
+    clock = [10.0]
+
+    monkeypatch.setattr(
+        registry.time,
+        "monotonic",
+        lambda: clock[0]
+    )
+
+    with patch("tools.registry.Path.is_file", return_value=True):
+        with patch("tools.registry.subprocess.Popen") as mock_popen:
+
+            chrome = execute_tool(
+                "open_application",
+                {"name": "chrome"}
+            )
+
+            notepad = execute_tool(
+                "open_application",
+                {"name": "notepad"}
+            )
+
+    assert chrome == "Opening chrome."
+    assert notepad == "Opening notepad."
+    assert mock_popen.call_count == 2
+
+
+def test_application_can_launch_after_cooldown(monkeypatch):
+    clock = [10.0]
+
+    monkeypatch.setattr(
+        registry.time,
+        "monotonic",
+        lambda: clock[0]
+    )
+
+    with patch("tools.registry.Path.is_file", return_value=True):
+        with patch("tools.registry.subprocess.Popen") as mock_popen:
+
+            first = execute_tool(
+                "open_application",
+                {"name": "chrome"}
+            )
+
+            clock[0] = 13.0
+
+            second = execute_tool(
+                "open_application",
+                {"name": "chrome"}
+            )
+
+    assert first == "Opening chrome."
+    assert second == "Opening chrome."
+    assert mock_popen.call_count == 2

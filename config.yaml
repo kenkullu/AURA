@@ -39,3 +39,9 @@ memory:
 logging:
   level: INFO
   directory: logs
+
+applications:
+  chrome: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+  vscode: "C:\\Users\\Kullu\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe"
+  notepad: "C:\\Windows\\System32\\notepad.exe"
+  explorer: "C:\\Windows\\explorer.exe"
