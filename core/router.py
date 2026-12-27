@@ -24,6 +24,43 @@ APP_COMMANDS = {
 }
 
 
+WAKE_COMMANDS = {
+    "aura",
+    "ora",
+    "aroa",
+    "yo aura",
+    "yo ora",
+    "yo aroa",
+    "wake up aura",
+    "wake up ora",
+    "wake up aroa",
+    "wakey up aura",
+    "wakey up ora",
+    "wakey up aroa",
+    "wakey wakey",
+    "activate protocol",
+}
+
+STANDBY_COMMANDS = {
+    "bye aura",
+    "bye ora",
+    "bye aroa",
+    "good night aura",
+    "good night ora",
+    "good night aroa",
+    "go to sleep",
+    "enter standby",
+}
+
+SHUTDOWN_COMMANDS = {
+    "terminate protocol",
+    "shut down aura",
+    "shut down ora",
+    "shut down aroa",
+    "power down",
+}
+
+
 def normalize_assistant_name(text: str) -> str:
     """Correct common Whisper misrecognitions of AURA at sentence start."""
 
@@ -45,6 +82,23 @@ def normalize_text(text: str) -> str:
     text = re.sub(r"\s+", " ", text)
 
     return text
+
+
+def route_lifecycle_command(text: str) -> Optional[str]:
+    """Identify exact wake, standby, and shutdown phrases."""
+
+    normalized = normalize_text(text)
+
+    if normalized in SHUTDOWN_COMMANDS:
+        return "shutdown"
+
+    if normalized in STANDBY_COMMANDS:
+        return "standby"
+
+    if normalized in WAKE_COMMANDS:
+        return "wake"
+
+    return None
 
 
 def route_command(text: str) -> Optional[str]:

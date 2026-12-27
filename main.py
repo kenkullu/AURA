@@ -1,8 +1,13 @@
+import sys
 import time
+
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication
 
 from providers.llm import LLMProvider
 from core.logger import setup_logger
 from audio.voice_controller import VoiceController
+from ui.pet import PetWindow
 
 
 def terminal_mode(llm, logger):
@@ -27,9 +32,7 @@ def terminal_mode(llm, logger):
                 continue
 
             print("\nAURA: Thinking...")
-
             response = llm.chat(user_input)
-
             print(f"\nAURA: {response}")
 
         except KeyboardInterrupt:
@@ -42,22 +45,86 @@ def terminal_mode(llm, logger):
 
 
 def voice_mode(llm, logger):
-    controller = VoiceController(llm, logger)
+    app = QApplication.instance() or QApplication(sys.argv)
 
+    controller = VoiceController(llm, logger)
+    pet = PetWindow()
+
+    # Connect AURA state changes to the desktop pet.
+    def on_state_changed(data):
+        if data and "current" in data:
+            pet.bridge.set_state(data["current"])
+
+    controller.events.subscribe(
+        "state_changed",
+        on_state_changed,
+    )
+
+    # Connect meme playback requests to the desktop pet.
+    def on_meme_requested(data):
+        if data and "name" in data:
+            pet.bridge.play_meme.emit(data["name"])
+
+    def on_meme_stop_requested(data):
+        pet.bridge.stop_meme.emit()
+
+    controller.events.subscribe(
+        "meme_requested",
+        on_meme_requested,
+    )
+
+    controller.events.subscribe(
+        "meme_stop_requested",
+        on_meme_stop_requested,
+    )
+
+    # Connect desktop pet controls to AURA.
+    pet.standby_requested.connect(controller.enter_standby)
+    pet.wake_requested.connect(controller.wake_up)
+    pet.quit_requested.connect(controller.request_exit)
+
+    # Set the initial avatar state.
+    pet.bridge.set_state(controller.state.current.value)
+    pet.show()
+
+    # Start the voice controller.
     try:
         controller.start()
 
-        # Keep the main thread responsive to Ctrl+C and ESC.
-        while not controller.stop_event.is_set():
-            time.sleep(0.1)
+        # Check whether voice mode has requested an exit.
+        timer = QTimer()
+        timer.setInterval(100)
+
+        def check_controller():
+            if controller.stop_event.is_set():
+                app.quit()
+
+        timer.timeout.connect(check_controller)
+        timer.start()
+
+        print("\nAURA desktop pet connected.")
+
+        app.exec()
 
     except KeyboardInterrupt:
-        print("\n\nAURA: Shutting down voice mode.")
+        print("\nAURA: Shutting down voice mode.")
 
     finally:
-        controller.stop()
+        if "timer" in locals():
+            timer.stop()
 
-    print("\nAURA: Voice mode closed.")
+        controller.stop()
+        pet.close()
+        controller.events.clear()
+
+    full_shutdown = controller.shutdown_event.is_set()
+
+    if full_shutdown:
+        print("\nAURA: Full shutdown initiated.")
+    else:
+        print("\nAURA: Voice mode closed.")
+
+    return full_shutdown
 
 
 def main():
@@ -84,7 +151,11 @@ def main():
                 terminal_mode(llm, logger)
 
             elif choice == "2":
-                voice_mode(llm, logger)
+                should_shutdown = voice_mode(llm, logger)
+
+                if should_shutdown:
+                    print("\nAURA: Goodbye. All systems offline.")
+                    break
 
             elif choice == "3":
                 print("\nAURA: Goodbye!")

@@ -11,7 +11,7 @@ from core.config import load_config
 
 
 class SpeechToText:
-    """Handles microphone recording and speech recognition."""
+    """Handles microphone recording and English speech recognition."""
 
     def __init__(self, logger: Optional[logging.Logger] = None):
         self.config = load_config()
@@ -19,15 +19,16 @@ class SpeechToText:
         self.stt_config = self.audio_config.stt
 
         self.logger = logger or logging.getLogger("AURA")
+
         self.model = None
         self._model_lock = threading.Lock()
 
-        # Conservative initial confidence thresholds.
+        # Whisper segment confidence thresholds.
         self.max_no_speech_prob = 0.6
-        self.min_avg_logprob = -1.0
+        self.min_avg_logprob = -1.3
         self.max_compression_ratio = 2.4
 
-        # Keep the existing microphone silence threshold.
+        # Ignore extremely quiet recordings.
         self.min_audio_rms = 0.005
 
     def load_model(self) -> None:
@@ -82,7 +83,9 @@ class SpeechToText:
             return audio
 
         if not np.all(np.isfinite(audio)):
-            raise ValueError("Microphone returned invalid audio samples.")
+            raise ValueError(
+                "Microphone returned invalid audio samples."
+            )
 
         rms = float(np.sqrt(np.mean(audio ** 2)))
         peak = float(np.max(np.abs(audio)))
@@ -97,11 +100,15 @@ class SpeechToText:
         return audio
 
     def transcribe(self, audio: np.ndarray) -> str:
-        """Convert recorded audio into filtered text."""
+        """Convert recorded audio into filtered English text."""
 
-        audio = np.asarray(audio, dtype=np.float32).reshape(-1)
+        audio = np.asarray(
+            audio,
+            dtype=np.float32,
+        ).reshape(-1)
 
         if audio.size == 0:
+            self.logger.warning("No audio was captured.")
             return ""
 
         if not np.all(np.isfinite(audio)):
@@ -110,7 +117,9 @@ class SpeechToText:
         rms = float(np.sqrt(np.mean(audio ** 2)))
 
         if rms < self.min_audio_rms:
-            self.logger.info("Silence detected. Skipping transcription.")
+            self.logger.info(
+                "Silence or very quiet audio detected."
+            )
             return ""
 
         self.load_model()
@@ -120,6 +129,7 @@ class SpeechToText:
         segments, _ = self.model.transcribe(
             audio,
             language=self.stt_config.language,
+            task="transcribe",
             beam_size=self.stt_config.beam_size,
             vad_filter=self.stt_config.vad_filter,
             condition_on_previous_text=False,
@@ -138,15 +148,28 @@ class SpeechToText:
             avg_logprob = segment.avg_logprob
             compression_ratio = segment.compression_ratio
 
+            rejection_reason = None
+
             if no_speech_prob > self.max_no_speech_prob:
-                rejected_count += 1
-                continue
+                rejection_reason = "high no_speech_prob"
 
-            if avg_logprob < self.min_avg_logprob:
-                rejected_count += 1
-                continue
+            elif avg_logprob < self.min_avg_logprob:
+                rejection_reason = "low avg_logprob"
 
-            if compression_ratio > self.max_compression_ratio:
+            elif compression_ratio > self.max_compression_ratio:
+                rejection_reason = "high compression_ratio"
+
+            if rejection_reason:
+                self.logger.warning(
+                    "Whisper segment rejected: reason=%s, "
+                    "no_speech_prob=%.3f, avg_logprob=%.3f, "
+                    "compression_ratio=%.3f",
+                    rejection_reason,
+                    no_speech_prob,
+                    avg_logprob,
+                    compression_ratio,
+                )
+
                 rejected_count += 1
                 continue
 
@@ -157,7 +180,8 @@ class SpeechToText:
         elapsed = time.perf_counter() - start_time
 
         self.logger.info(
-            "Transcription completed in %.2fs. Accepted segments: %d, rejected: %d",
+            "Transcription completed in %.2fs. "
+            "Accepted segments: %d, rejected: %d",
             elapsed,
             len(accepted_segments),
             rejected_count,

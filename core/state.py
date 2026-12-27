@@ -1,8 +1,11 @@
-﻿from enum import Enum
+﻿
+from enum import Enum
 import threading
 
 
 class AuraState(str, Enum):
+    OFFLINE = "offline"
+    STANDBY = "standby"
     IDLE = "idle"
     LISTENING = "listening"
     THINKING = "thinking"

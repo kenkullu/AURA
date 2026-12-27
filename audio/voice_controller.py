@@ -1,5 +1,7 @@
-﻿import logging
+import logging
+import re
 import threading
+from pathlib import Path
 from typing import Optional
 
 from audio.push_to_talk import PushToTalk
@@ -7,13 +9,14 @@ from audio.recorder import AudioRecorder
 from audio.stt import SpeechToText
 from audio.tts import TextToSpeech
 from core.events import EventBus
-from core.router import route_command
+from core.expression_phrases import detect_expression
+from core.router import route_command, route_lifecycle_command
 from core.state import AuraState, StateManager
 from providers.llm import LLMProvider
 
 
 class VoiceController:
-    """Connects AURA's voice components through a shared state and event system."""
+    """Connect AURA's voice components through a shared state and event system."""
 
     def __init__(
         self,
@@ -23,6 +26,11 @@ class VoiceController:
         self.logger = logger or logging.getLogger("AURA")
 
         self.llm = llm
+        self.meme_dir = Path(__file__).resolve().parent.parent / "assets" / "memes"
+        self.meme_extensions = {
+            ".png", ".jpg", ".jpeg", ".webp", ".gif",
+            ".mp4", ".mov", ".mkv", ".avi", ".webm",
+        }
         self.recorder = AudioRecorder(self.logger)
         self.stt = SpeechToText(self.logger)
         self.tts = TextToSpeech(self.logger)
@@ -35,7 +43,14 @@ class VoiceController:
         self.speaking = False
         self.running = False
 
+        # stop_event exits voice mode.
         self.stop_event = threading.Event()
+
+        # shutdown_event exits the entire AURA application.
+        self.shutdown_event = threading.Event()
+
+        # Full shutdown always requires explicit confirmation.
+        self.shutdown_pending = False
 
         self.listener = PushToTalk(
             on_start=self.start_recording,
@@ -45,8 +60,12 @@ class VoiceController:
             logger=self.logger,
         )
 
-    def _transition(self, new_state: AuraState):
-        """Change AURA's state and notify event subscribers."""
+    def _transition(self, new_state: AuraState, display_state: Optional[str] = None):
+        """Change AURA's state and notify event subscribers.
+
+        display_state may provide a pet-only visual state while the controller's
+        real operating state remains the corresponding AuraState.
+        """
 
         previous_state = self.state.set_state(new_state)
 
@@ -61,12 +80,125 @@ class VoiceController:
                 "state_changed",
                 {
                     "previous": previous_state.value,
-                    "current": new_state.value,
+                    "current": display_state or new_state.value,
                 },
             )
 
+    @staticmethod
+    def _speech_display_state(user_text: str, response: str) -> str:
+        """Map the 500-phrase detector result to a sustained pet expression."""
+        expression = detect_expression(user_text, response)
+        state_map = {
+            "neutral": "speaking",
+            "curious": "speaking_curious",
+            "happy": "speaking_happy",
+            "confused": "speaking_confused",
+            "frustrated": "speaking_frustrated",
+            "concerned": "speaking_concerned",
+            "excited": "speaking_excited",
+            "apologetic": "speaking_flustered",
+        }
+        return state_map.get(expression, "speaking")
+
+    # ---------- lifecycle ----------
+
+    def enter_standby(self):
+        """Put AURA into standby without exiting the application."""
+
+        if self.stop_event.is_set():
+            return
+
+        self.shutdown_pending = False
+
+        self._transition(AuraState.STANDBY)
+
+        self.logger.info("AURA entered standby.")
+
+        self.events.emit("standby_entered", None)
+
+        print("\nAURA: Entering standby.")
+
+    def wake_up(self):
+        """Wake AURA from standby."""
+
+        if self.stop_event.is_set():
+            return
+
+        if self.state.current != AuraState.STANDBY:
+            return
+
+        self._transition(AuraState.IDLE)
+
+        self.logger.info("AURA woke up.")
+
+        self.events.emit("woke_up", None)
+
+        print("\nAURA: Systems online. At your service.")
+
+    def request_shutdown(self):
+        """Request full shutdown without immediately exiting."""
+
+        if self.stop_event.is_set():
+            return
+
+        if self.shutdown_event.is_set():
+            return
+
+        self.shutdown_pending = True
+
+        self.logger.warning(
+            "Full shutdown requested. Awaiting confirmation."
+        )
+
+        self.events.emit("shutdown_confirmation_requested", None)
+
+        print(
+            "\nAURA: Full shutdown requested. "
+            "Say 'Confirm shutdown' to proceed."
+        )
+
+    def confirm_shutdown(self, text: str) -> bool:
+        """Confirm full shutdown using an exact confirmation phrase."""
+
+        normalized = " ".join(
+            text.lower().strip().split()
+        )
+
+        if not self.shutdown_pending:
+            return False
+
+        if normalized != "confirm shutdown":
+            self.shutdown_pending = False
+
+            self.logger.info(
+                "Shutdown confirmation rejected or cancelled."
+            )
+
+            self.events.emit("shutdown_cancelled", None)
+
+            return False
+
+        self.shutdown_pending = False
+
+        self.logger.warning(
+            "Full shutdown confirmed."
+        )
+
+        self.events.emit("shutdown_confirmed", None)
+
+        self.shutdown_event.set()
+        self.stop_event.set()
+
+        self._transition(AuraState.STOPPING)
+
+        self.tts.stop()
+
+        print("\nAURA: Shutdown protocol confirmed.")
+
+        return True
+
     def request_exit(self):
-        """Request a clean exit from voice mode."""
+        """Request a clean exit from voice mode only."""
 
         self.logger.info("Voice mode exit requested.")
 
@@ -74,6 +206,8 @@ class VoiceController:
 
         self.stop_event.set()
         self.tts.stop()
+
+    # ---------- speech control ----------
 
     def interrupt_speech(self):
         """Interrupt AURA if it is currently speaking."""
@@ -96,11 +230,18 @@ class VoiceController:
         if not self.running:
             return
 
+        if self.stop_event.is_set():
+            return
+
         if self.processing:
             self.logger.warning(
                 "AURA is still processing the previous request."
             )
             return
+
+        # F8 is a keyboard fallback for waking from standby.
+        if self.state.current == AuraState.STANDBY:
+            self.wake_up()
 
         try:
             self.recorder.start_recording()
@@ -123,7 +264,7 @@ class VoiceController:
             )
 
     def stop_recording(self):
-        if not self.running:
+        if not self.running or self.stop_event.is_set():
             return
 
         if not self.processing_lock.acquire(blocking=False):
@@ -140,7 +281,52 @@ class VoiceController:
             daemon=True,
         ).start()
 
+    # ---------- meme commands ----------
+
+    def _route_meme_command(self, text: str):
+        """Return a response for a recognized meme command, otherwise None."""
+        normalized = re.sub(r"[^a-z0-9 ]+", " ", text.lower())
+        normalized = " ".join(normalized.split())
+
+        # Optional assistant-name prefix, as commonly produced by speech recognition.
+        normalized = re.sub(r"^(?:hey )?(?:aura|ora|aroa)[, ]+", "", normalized)
+
+        if normalized in {"stop meme", "stop the meme", "close meme", "end meme"}:
+            self.events.emit("meme_stop_requested", None)
+            return "Stopping the meme."
+
+        match = re.fullmatch(
+            r"(?:play|show|display) (.+?)(?: meme)?",
+            normalized,
+        )
+        if not match:
+            return None
+
+        requested_name = match.group(1).strip()
+        if not requested_name:
+            return None
+
+        if not self.meme_dir.is_dir():
+            return None
+
+        available = {
+            path.stem.casefold(): path.stem
+            for path in self.meme_dir.iterdir()
+            if path.is_file() and path.suffix.lower() in self.meme_extensions
+        }
+        actual_name = available.get(requested_name.casefold())
+        if actual_name is None:
+            return None
+
+        self.events.emit("meme_requested", {"name": actual_name})
+        return f"Playing {actual_name}."
+
+    # ---------- audio processing ----------
+
     def _process_audio(self):
+        # The state AURA should return to after speaking.
+        final_state = AuraState.IDLE
+
         try:
             audio = self.recorder.stop_recording()
 
@@ -168,23 +354,65 @@ class VoiceController:
                 {"text": recognized_text},
             )
 
-            response = route_command(recognized_text)
+            # Handle pending shutdown confirmation first.
+            if self.shutdown_pending:
+                confirmed = self.confirm_shutdown(recognized_text)
 
-            if response == "stop":
-                self.tts.stop()
-                response = "Okay, stopping."
+                if confirmed:
+                    return
 
-            elif response is not None:
-                self.logger.info(
-                    "Fast command executed successfully."
+                response = (
+                    "Shutdown cancelled. "
+                    "AURA will remain active."
                 )
 
-                print("\nAURA: Fast command detected.")
-
             else:
-                print("\nAURA: Thinking...")
+                lifecycle_command = route_lifecycle_command(
+                    recognized_text
+                )
 
-                response = self.llm.chat(recognized_text)
+                if lifecycle_command == "shutdown":
+                    self.request_shutdown()
+
+                    response = (
+                        "Full shutdown requested. "
+                        "Say 'Confirm shutdown' to proceed."
+                    )
+
+                elif lifecycle_command == "standby":
+                    # Preserve standby after the goodbye message.
+                    final_state = AuraState.STANDBY
+
+                    self.enter_standby()
+
+                    response = "Entering standby. See you later."
+
+                elif lifecycle_command == "wake":
+                    self.wake_up()
+
+                    response = "Systems online. At your service."
+
+                else:
+                    response = self._route_meme_command(recognized_text)
+
+                    if response is None:
+                        response = route_command(recognized_text)
+
+                    if response == "stop":
+                        self.tts.stop()
+                        response = "Okay, stopping."
+
+                    elif response is not None:
+                        self.logger.info(
+                            "Fast command executed successfully."
+                        )
+
+                        print("\nAURA: Fast command detected.")
+
+                    else:
+                        print("\nAURA: Thinking...")
+
+                        response = self.llm.chat(recognized_text)
 
             if self.stop_event.is_set():
                 return
@@ -199,7 +427,14 @@ class VoiceController:
 
             self.speaking = True
 
-            self._transition(AuraState.SPEAKING)
+            pet_display_state = self._speech_display_state(
+                recognized_text,
+                response,
+            )
+            self._transition(
+                AuraState.SPEAKING,
+                display_state=pet_display_state,
+            )
 
             self.events.emit("speech_started", None)
 
@@ -233,8 +468,12 @@ class VoiceController:
             if self.processing_lock.locked():
                 self.processing_lock.release()
 
+            # Return to the intended state after speech.
             if not self.stop_event.is_set():
-                self._transition(AuraState.IDLE)
+                if self.state.current != AuraState.OFFLINE:
+                    self._transition(final_state)
+
+    # ---------- controller lifecycle ----------
 
     def start(self):
         if self.running:

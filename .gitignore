@@ -9,3 +9,31 @@ models/*
 *.mp3
 .pytest_cache/
 .vscode/
+
+# Backup files
+*.bak
+*.backup
+*.backup*
+*.meme_backup
+*.voice_meme_backup
+
+# Temporary recordings and diagnostics
+tools_record_*.py
+*_diagnostic.py
+requirements-before-*.txt
+
+# Python cache
+__pycache__/
+*.pyc
+
+# IDE and operating system files
+.idea/
+.DS_Store
+Thumbs.db
+
+# Old UI experiments
+ui/pet_updated*.py
+
+
+# Local configuration
+config.yaml
