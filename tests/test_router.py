@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from core.router import route_command
+from core.router import route_command, normalize_assistant_name
 
 
 def test_open_chrome():
@@ -47,6 +47,7 @@ def test_compound_command_falls_through():
 def test_stop_command():
     assert route_command("STOP!!!") == "stop"
 
+
 def test_imperfect_chrome_transcription():
     with patch("core.router.execute_tool", return_value="Opening chrome.") as mock:
         result = route_command("I meant Chrome")
@@ -66,3 +67,34 @@ def test_filler_words_before_command():
     mock.assert_called_once()
 
 
+# AURA name normalization tests
+
+
+def test_corrects_ora_at_sentence_start():
+    assert normalize_assistant_name(
+        "Ora, how are you?"
+    ) == "Aura, how are you?"
+
+
+def test_corrects_hey_ora():
+    assert normalize_assistant_name(
+        "Hey Ora, open Chrome"
+    ) == "Hey Aura, open Chrome"
+
+
+def test_preserves_ordinary_word_our():
+    assert normalize_assistant_name(
+        "Our college is good"
+    ) == "Our college is good"
+
+
+def test_preserves_ora_inside_sentence():
+    assert normalize_assistant_name(
+        "I spoke to Ora yesterday"
+    ) == "I spoke to Ora yesterday"
+
+
+def test_preserves_correct_aura():
+    assert normalize_assistant_name(
+        "Hey Aura, how are you?"
+    ) == "Hey Aura, how are you?"

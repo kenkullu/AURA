@@ -6,10 +6,8 @@ def test_config_loads():
 
     assert config.app.name == "AURA"
     assert config.llm.provider == "openai_compatible"
-    assert config.llm.model == (
-        "hf:unsloth/Qwen3.6-35B-A3B-MTP-GGUF/"
-        "Qwen3.6-35B-A3B-UD-Q2_K_XL.gguf"
-    )
+    assert config.llm.base_url == "http://127.0.0.1:8080/v1"
+    assert config.llm.model == "qwen-local"
 
 
 def test_config_audio_settings():

@@ -6,8 +6,7 @@ from typing import Optional
 import numpy as np
 import sounddevice as sd
 
-from piper import PiperVoice
-from piper.config import SynthesisConfig
+from piper_tts import PiperVoice, SynthesisConfig
 
 from core.config import load_config
 

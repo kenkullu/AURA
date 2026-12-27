@@ -24,7 +24,22 @@ APP_COMMANDS = {
 }
 
 
+def normalize_assistant_name(text: str) -> str:
+    """Correct common Whisper misrecognitions of AURA at sentence start."""
+
+    return re.sub(
+        r"^\s*(hey\s+)?ora(?=\b|[,!.?])",
+        lambda match: (
+            "Hey Aura" if match.group(1) else "Aura"
+        ),
+        text,
+        count=1,
+        flags=re.IGNORECASE,
+    )
+
+
 def normalize_text(text: str) -> str:
+    text = normalize_assistant_name(text)
     text = text.lower().strip()
     text = re.sub(r"[^\w\s]", "", text)
     text = re.sub(r"\s+", " ", text)

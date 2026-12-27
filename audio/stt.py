@@ -1,6 +1,6 @@
-
 import logging
 import threading
+import time
 from typing import Optional
 
 import numpy as np
@@ -21,6 +21,14 @@ class SpeechToText:
         self.logger = logger or logging.getLogger("AURA")
         self.model = None
         self._model_lock = threading.Lock()
+
+        # Conservative initial confidence thresholds.
+        self.max_no_speech_prob = 0.6
+        self.min_avg_logprob = -1.0
+        self.max_compression_ratio = 2.4
+
+        # Keep the existing microphone silence threshold.
+        self.min_audio_rms = 0.005
 
     def load_model(self) -> None:
         """Load Whisper once and reuse it."""
@@ -76,10 +84,20 @@ class SpeechToText:
         if not np.all(np.isfinite(audio)):
             raise ValueError("Microphone returned invalid audio samples.")
 
+        rms = float(np.sqrt(np.mean(audio ** 2)))
+        peak = float(np.max(np.abs(audio)))
+
+        self.logger.debug(
+            "Audio captured: duration=%.2fs RMS=%.6f peak=%.6f",
+            len(audio) / self.audio_config.sample_rate,
+            rms,
+            peak,
+        )
+
         return audio
 
     def transcribe(self, audio: np.ndarray) -> str:
-        """Convert recorded audio into text."""
+        """Convert recorded audio into filtered text."""
 
         audio = np.asarray(audio, dtype=np.float32).reshape(-1)
 
@@ -91,11 +109,13 @@ class SpeechToText:
 
         rms = float(np.sqrt(np.mean(audio ** 2)))
 
-        if rms < 0.005:
+        if rms < self.min_audio_rms:
             self.logger.info("Silence detected. Skipping transcription.")
             return ""
 
         self.load_model()
+
+        start_time = time.perf_counter()
 
         segments, _ = self.model.transcribe(
             audio,
@@ -105,13 +125,43 @@ class SpeechToText:
             condition_on_previous_text=False,
         )
 
-        text = " ".join(
-            segment.text.strip()
-            for segment in segments
-            if segment.text.strip()
-        ).strip()
+        accepted_segments = []
+        rejected_count = 0
 
-        self.logger.info("Speech transcription completed.")
+        for segment in segments:
+            segment_text = segment.text.strip()
+
+            if not segment_text:
+                continue
+
+            no_speech_prob = segment.no_speech_prob
+            avg_logprob = segment.avg_logprob
+            compression_ratio = segment.compression_ratio
+
+            if no_speech_prob > self.max_no_speech_prob:
+                rejected_count += 1
+                continue
+
+            if avg_logprob < self.min_avg_logprob:
+                rejected_count += 1
+                continue
+
+            if compression_ratio > self.max_compression_ratio:
+                rejected_count += 1
+                continue
+
+            accepted_segments.append(segment_text)
+
+        text = " ".join(accepted_segments).strip()
+
+        elapsed = time.perf_counter() - start_time
+
+        self.logger.info(
+            "Transcription completed in %.2fs. Accepted segments: %d, rejected: %d",
+            elapsed,
+            len(accepted_segments),
+            rejected_count,
+        )
 
         return text
 
