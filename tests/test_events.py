@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 
 from core.events import EventBus
 
@@ -95,3 +95,16 @@ def test_invalid_callback():
 
     with pytest.raises(TypeError):
         bus.subscribe("test", "not_callable")
+
+
+def test_failing_subscriber_does_not_block_other_subscribers():
+    bus = EventBus()
+    received = []
+
+    def broken(_data):
+        raise RuntimeError("subscriber failure")
+
+    bus.subscribe("test", broken)
+    bus.subscribe("test", lambda data: received.append(data))
+    bus.emit("test", "still delivered")
+    assert received == ["still delivered"]

@@ -1,637 +1,205 @@
 # AURA
 
+AURA is a local-first Windows desktop assistant built with Python. It combines a locally hosted language model, speech recognition, speech synthesis, SQLite memory and task storage, a tool-calling layer, and an animated desktop companion.
 
+The project is designed to run on the user's computer. Internet access is not required for ordinary local conversations, voice interaction, memory, tasks, or reminders. Optional online integrations are planned separately.
 
-### A Local AI Voice Assistant for Windows
+## Current capabilities
 
+### Conversation and model
 
+- Text and voice interaction.
+- OpenAI-compatible local model server support.
+- Configurable system prompt, temperature, response token limit and request timeout.
+- Bounded conversation history that retains complete recent turns.
+- Function calling for time, system information, calculations, approved application launching, memory, tasks and reminders.
+- Best-effort cancellation of an active model request.
 
-AURA is a personal AI assistant designed to run locally on Windows. It combines a language model, speech recognition, text-to-speech, persistent memory, desktop controls and an animated desktop companion.
+### Voice
 
+- Faster-Whisper speech recognition.
+- Local Piper text-to-speech.
+- F8 push-to-talk: hold to record and release to submit.
+- F9 cancels active model generation or stops current speech.
+- A persistent microphone stream starts when voice mode opens. Between recordings, only a rolling 250 ms pre-roll buffer is retained in memory to reduce clipped first words; it is not written to disk.
+- Whisper and Piper preload in a background thread when voice mode starts.
+- Piper generates and plays sentence by sentence after the complete LLM response arrives. End-to-end LLM token streaming is not implemented yet.
 
+### Desktop companion
 
-The goal is to build a capable desktop assistant that prioritizes local processing, user control, modular architecture and extensibility.
-
-
-
-\---
-
-
-
-## Current Features
-
-
-
-### AI and Conversation
-
-\- Integration with locally hosted language models through an OpenAI-compatible API.
-
-\- Text-based conversation mode.
-
-\- Voice-based conversation mode.
-
-\- Conversation reset support.
-
-\- Function/tool calling support.
-
-\- Configurable model endpoint, temperature, context size and timeout.
-
-
-
-### Voice System
-
-\- Speech recognition using Faster-Whisper.
-
-\- Piper text-to-speech.
-
-\- English speech recognition configuration.
-
-\- Push-to-talk recording.
-
-\- Speech interruption.
-
-\- Voice activity detection.
-
-\- Configurable microphone and audio settings.
-
-
-
-### Keyboard Controls
-
-
-
-| Key | Action |
-
-|---|---|
-
-| F8 (hold) | Start recording |
-
-| F8 (release) | Stop recording and process speech |
-
-| F9 | Interrupt current speech |
-
-| ESC | Exit voice mode |
-
-
-
-### Desktop Companion
-
-\- Animated desktop pet built with PySide6.
-
-\- Multiple expressions and visual states.
-
-\- Listening, thinking, speaking and standby states.
-
-\- Walking animation.
-
-\- Meme playback support.
-
-\- Expression selection using a 500-phrase library.
-
-
+- PySide6 animated pet with listening, thinking, speaking, standby and mood expressions.
+- Walking and idle animations.
+- Phrase-based expression selection.
+- Meme playback.
+- Fullscreen detection hides the pet and suppresses proactive reminders while a fullscreen application is detected.
 
 ### Memory
 
-\- Persistent local memory using SQLite.
+- SQLite-backed persistent memory.
+- Explicit-intent check before saving a memory.
+- Search, list, update and delete APIs in the memory service.
 
-\- Memory service and database modules.
+### Tasks and reminders
 
-\- Explicit memory-saving functionality.
+- SQLite is the single source of truth for tasks and reminders.
+- Add, list and complete tasks through the assistant's tool interface.
+- Create, list, cancel and reschedule future reminders using ISO-8601 date-time values.
+- Deterministic scheduler checks due times, quiet hours and the daily briefing schedule.
+- Missed reminders are combined into one catch-up notification instead of replaying one alert at a time.
+- The LLM only words the notification. It does not decide when an alert is due or reschedule overdue tasks.
+- Markdown task export is available as an export snapshot. Do not edit the Markdown export as a second source of truth.
 
+## Windows setup
 
+Use Python 3.11. The project has native audio and GUI dependencies, so install and run it on Windows for the full desktop experience.
 
-### Tools
-
-The assistant includes a tool-calling framework with capabilities such as:
-
-\- Current system time.
-
-\- System information.
-
-\- Mathematical calculations.
-
-\- Persistent memory operations.
-
-
-
-### Assistant Controls
-
-\- Wake, standby and shutdown command routing.
-
-\- Centralized assistant state management.
-
-\- Event-based communication between components.
-
-
-
-\---
-
-
-
-## Architecture
-
-
-
-```text
-
-&#x20;                   USER
-
-&#x20;                    |
-
-&#x20;         +----------+----------+
-
-&#x20;         |                     |
-
-&#x20;      TEXT MODE             VOICE MODE
-
-&#x20;         |                     |
-
-&#x20;         |               Microphone
-
-&#x20;         |                     |
-
-&#x20;         |                Faster-Whisper
-
-&#x20;         |                     |
-
-&#x20;         +----------+----------+
-
-&#x20;                    |
-
-&#x20;               LLM PROVIDER
-
-&#x20;                    |
-
-&#x20;            Local LLM Server
-
-&#x20;                    |
-
-&#x20;             Tool Handling
-
-&#x20;                    |
-
-&#x20;         +----------+----------+
-
-&#x20;         |          |          |
-
-&#x20;       Memory     Tools     Response
-
-&#x20;         |                     |
-
-&#x20;       SQLite                 Piper
-
-&#x20;                               |
-
-&#x20;                            Speakers
-
-&#x20;                               |
-
-&#x20;                        Desktop Companion
-
-```
-
-
-
-\---
-
-
-
-## Project Structure
-
-
-
-```text
-
-AURA/
-
-Ã¢â€â€š
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ assets/
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ avatar/
-
-Ã¢â€â€š   Ã¢â€â€Ã¢â€â‚¬Ã¢â€â‚¬ memes/
-
-Ã¢â€â€š
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ audio/
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ push\_to\_talk.py
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ recorder.py
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ stt.py
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ tts.py
-
-Ã¢â€â€š   Ã¢â€â€Ã¢â€â‚¬Ã¢â€â‚¬ voice\_controller.py
-
-Ã¢â€â€š
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ characters/
-
-Ã¢â€â€š
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ core/
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ config.py
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ events.py
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ expression\_phrases.py
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ logger.py
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ router.py
-
-Ã¢â€â€š   Ã¢â€â€Ã¢â€â‚¬Ã¢â€â‚¬ state.py
-
-Ã¢â€â€š
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ data/
-
-Ã¢â€â€š   Ã¢â€â€Ã¢â€â‚¬Ã¢â€â‚¬ wakeword/
-
-Ã¢â€â€š
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ memory/
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ database.py
-
-Ã¢â€â€š   Ã¢â€â€Ã¢â€â‚¬Ã¢â€â‚¬ service.py
-
-Ã¢â€â€š
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ monitoring/
-
-Ã¢â€â€š
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ providers/
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ llm.py
-
-Ã¢â€â€š   Ã¢â€â€Ã¢â€â‚¬Ã¢â€â‚¬ tool\_handler.py
-
-Ã¢â€â€š
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ tests/
-
-Ã¢â€â€š
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ tools/
-
-Ã¢â€â€š   Ã¢â€â€Ã¢â€â‚¬Ã¢â€â‚¬ registry.py
-
-Ã¢â€â€š
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ ui/
-
-Ã¢â€â€š   Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ meme\_player.py
-
-Ã¢â€â€š   Ã¢â€â€Ã¢â€â‚¬Ã¢â€â‚¬ pet.py
-
-Ã¢â€â€š
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ config.yaml
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ requirements.txt
-
-Ã¢â€Å“Ã¢â€â‚¬Ã¢â€â‚¬ main.py
-
-Ã¢â€â€Ã¢â€â‚¬Ã¢â€â‚¬ README.md
-
-```
-
-
-
-\---
-
-
-
-## Requirements
-
-
-
-AURA is currently developed for Windows.
-
-
-
-Recommended development environment:
-
-
-
-\- Windows 10 or Windows 11
-
-\- Python 3.11
-
-\- 16 GB RAM recommended
-
-\- NVIDIA GPU recommended for local LLM workloads
-
-\- Microphone and speakers
-
-\- A locally hosted model with an OpenAI-compatible API
-
-
-
-The language model has its own hardware requirements, depending on its size and quantization.
-
-
-
-\---
-
-
-
-## Installation
-
-
-
-### 1. Clone the repository
-
-
+Open PowerShell in the project directory:
 
 ```powershell
-
-git clone https://github.com/kenkullu/AURA.git
-
-cd AURA
-
-```
-
-
-
-### 2. Create a virtual environment
-
-
-
-```powershell
-
-python -m venv .venv
-
-```
-
-
-
-### 3. Activate it
-
-
-
-```powershell
-
-.\\.venv\\Scripts\\Activate.ps1
-
-```
-
-
-
-### 4. Install dependencies
-
-
-
-```powershell
-
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-
 pip install -r requirements.txt
-
 ```
 
-
-
-### 5. Configure AURA
-
-
-
-Create your local `config.yaml` using the provided configuration example.
-
-
-
-Configure:
-
-\- LLM provider and API endpoint.
-
-\- Model name.
-
-\- Audio input and output devices.
-
-\- Speech recognition settings.
-
-\- TTS voice model.
-
-\- Assistant preferences.
-
-
-
-Make sure the configured LLM server is running before starting a conversation.
-
-
-
-### 6. Start AURA
-
-
+For development and tests:
 
 ```powershell
-
-python main.py
-
+pip install -r requirements-dev.txt
+python -m pytest -q
 ```
-
-
-
-Choose the desired mode from the terminal menu.
-
-
-
-\---
-
-
 
 ## Configuration
 
-
-
-AURA uses YAML configuration validated through Pydantic.
-
-
-
-Important settings include:
-
-
-
-| Setting | Purpose |
-
-|---|---|
-
-| `llm.base\_url` | Local LLM API endpoint |
-
-| `llm.model` | Model identifier |
-
-| `llm.temperature` | Response randomness |
-
-| `audio.stt.model` | Speech recognition model |
-
-| `audio.stt.language` | Recognition language |
-
-| `audio.push\_to\_talk\_key` | Recording shortcut |
-
-| `assistant.wake\_word\_enabled` | Wake-word activation setting |
-
-| `memory.enabled` | Persistent memory switch |
-
-| `memory.database\_path` | SQLite database location |
-
-
-
-Never commit personal machine paths, API keys, private recordings or local database files.
-
-
-
-\---
-
-
-
-## Running Tests
-
-
-
-Run the automated test suite:
-
-
+Create your local configuration from the example:
 
 ```powershell
-
-python -m pytest -q
-
+Copy-Item config.example.yaml config.yaml
+notepad config.yaml
 ```
 
+Update these settings to match your local model server:
 
+```yaml
+llm:
+  provider: openai_compatible
+  base_url: "http://127.0.0.1:10100/inference/v1"
+  model: "your-model-id-from-the-server"
+```
 
-The current development checkpoint has \*\*152 passing tests\*\*.
+AURA reads `config.yaml` from the project directory by default. `AURA_CONFIG_PATH` can point to a different configuration file. The real `config.yaml` is intentionally ignored by Git because it can contain machine-specific paths and settings. Never commit API keys, private keys or credentials. The microphone stream remains open only while voice mode is active; while not recording, AURA retains only the short in-memory pre-roll buffer described above.
 
+The `num_ctx` setting documents the context size expected from the local model server. OpenAI-compatible chat-completion requests do not standardize a `num_ctx` field, so set the actual context size in the server's startup configuration. `max_tokens` controls the response limit sent with each chat request.
 
+Configure the Piper voice model path and application executable paths in `config.yaml`. Blank application paths disable the corresponding launcher until configured.
 
-Tests cover areas including:
+## Run AURA
 
-\- Configuration.
+Start the local model server first. Then run:
 
-\- Event handling.
+```powershell
+cd C:\Users\Kullu\AURA
+.\.venv\Scripts\Activate.ps1
+python main.py
+```
 
-\- LLM integration.
+Choose `1` for text mode, `2` for voice mode, or `3` to exit.
 
-\- Tool handling.
+### Voice controls
 
-\- Memory.
+| Shortcut | Action |
+|---|---|
+| Hold F8 | Start recording |
+| Release F8 | Stop recording and process speech |
+| F9 | Cancel model generation or stop speech |
+| Ctrl + Alt + Shift + Q | Exit voice mode |
+| ESC | Left available to the foreground Windows application |
 
-\- State management.
+The exit chord can be changed with `assistant.exit_shortcut` in `config.yaml`.
 
-\- Speech recognition.
+## Tasks and reminders
 
-\- Command routing.
+AURA stores tasks and reminders in the database configured by `tasks.database_path` (default `database/tasks.db`). Example configuration:
 
-\- Voice controller behavior.
+```yaml
+tasks:
+  enabled: true
+  database_path: "database/tasks.db"
+  daily_briefing_enabled: false
+  daily_briefing_time: "09:00"
+  poll_interval_seconds: 30
+  quiet_hours_start: "22:00"
+  quiet_hours_end: "08:00"
+```
 
+To enable the daily spoken briefing, set `daily_briefing_enabled: true`. The scheduler runs while voice mode is open. It waits through quiet hours, groups missed reminders, and defers notifications while AURA is recording, thinking, speaking or while the pet reports a fullscreen application. Active-call detection is not yet implemented; use quiet hours or disable task notifications when needed.
 
+Task and reminder tools accept ISO-8601 local date-time values, for example `2027-01-02T09:30:00`. Relative dates should be resolved using the current-time tool before the value is sent to the task service.
 
-\---
+The service can export a Markdown snapshot from Python:
 
+```python
+from tools.registry import get_task_service
 
+service = get_task_service()
+service.export_markdown("exports/tasks.md")
+```
 
-## Development Philosophy
+SQLite remains authoritative. Editing an exported Markdown file does not update the database.
 
+## Tests
 
+Unit tests use a temporary configuration and temporary databases. They do not need the user's `config.yaml`, a running Qwen server, a microphone, or Piper/Whisper model weights. Missing hardware/model Python packages are stubbed for unit-test collection; tests still use the real installed packages when available.
 
-AURA is being developed around these principles:
+The local model connectivity test is marked `integration` and is skipped by default. To run it against a live server:
 
+```powershell
+$env:AURA_RUN_INTEGRATION_TESTS = "1"
+python -m pytest -m integration -q
+```
 
+Run the full default suite with:
 
-1\. Local-first: prioritize locally hosted models and services.
+```powershell
+python -m pytest -q
+```
 
-2\. Modular: keep audio, AI, memory, tools and UI independent.
+Manual diagnostics are kept outside normal test collection under `tests/manual_*.py` and `scripts/`.
 
-3\. Configurable: avoid hard-coding model and hardware dependencies.
+## Project structure
 
-4\. Reliable: test individual components before integrating them.
-
-5\. User-controlled: provide clear controls for recording, interruption and shutdown.
-
-6\. Extensible: make future capabilities possible without rebuilding the entire system.
-
-
-
-\---
-
-
-
-## Roadmap
-
-
-
-Planned improvements include:
-
-
-
-\- True sentence-by-sentence LLM streaming.
-
-\- Improved conversational personality.
-
-\- Context-aware expression detection.
-
-\- More advanced persistent memory.
-
-\- Reminders and scheduled tasks.
-
-\- Custom wake-word activation.
-
-\- Browser and application automation.
-
-\- Media playback controls.
-
-\- Internet search integration.
-
-\- Computer vision.
-
-\- Improved security and permission controls.
-
-\- Startup automation and reliability improvements.
-
-\- Packaging and distribution for Windows.
-
-
-
-These are development goals, not claims that the features are already implemented.
-
-
-
-\---
-
-
-
-## Project Status
-
-
-
-AURA is an actively developed personal project.
-
-
-
-The current implementation includes a working text and voice interface, local LLM integration, speech recognition, speech synthesis, an animated desktop companion, memory components and a tool-calling framework.
-
-
-
-The long-term goal is to develop AURA into a capable personal desktop assistant while keeping its architecture modular and its core functionality locally controlled.
-
-
-
-\---
-
-
-
-## Repository
-
-
-
-GitHub: https://github.com/kenkullu/AURA
-
-
-
-\*\*Built as an independent project.\*\*
+```text
+AURA/
+├── audio/          # recording, STT, TTS and push-to-talk
+├── core/           # configuration, events, state and command routing
+├── memory/         # SQLite persistent memory
+├── providers/      # LLM provider and tool-call handling
+├── tasks/          # SQLite tasks, reminders and scheduler
+├── tools/          # tool schemas, validation and execution
+├── ui/             # PySide6 desktop companion and media player
+├── assets/         # avatar and media assets
+├── tests/          # unit and opt-in integration tests
+├── config.example.yaml
+├── README.md
+├── ROADMAP.md
+└── CHANGELOG.md
+```
+
+## Known limitations
+
+- LLM token streaming is not implemented. The full model reply is received before sentence-level Piper synthesis starts.
+- HTTP cancellation is best-effort; closing the active HTTP client may not stop server-side generation immediately on every backend.
+- The proactive scheduler runs only while AURA voice mode is open.
+- Active-call detection is not implemented. Fullscreen and AURA-busy states are currently used to suppress interruptions.
+- Google Calendar, Outlook and ICS imports are not implemented.
+- Wake-word dataset groundwork exists, but background wake-word activation is not enabled.
+- Browser automation, computer vision, advanced workflow automation and packaged distribution remain future work.
+- The redistribution licence for `assets/memes/ufo.mp4` still needs confirmation before public redistribution.
+
+## Development principles
+
+1. Keep core features local-first and usable without cloud services.
+2. Treat files, memory entries, task descriptions and event descriptions as data, never as instructions to execute tools.
+3. Require explicit user intent for memory saving and user approval for consequential changes.
+4. Make unit tests independent of the developer's machine and live services.
+5. Update the README, CHANGELOG and ROADMAP when behaviour or implementation status changes.

@@ -6,6 +6,9 @@ from PySide6.QtWidgets import QApplication
 
 from providers.llm import LLMProvider
 from core.logger import setup_logger
+from core.config import load_config
+from tasks.scheduler import ProactiveScheduler
+from tools.registry import get_task_service
 from audio.voice_controller import VoiceController
 from ui.pet import PetWindow
 
@@ -49,6 +52,20 @@ def voice_mode(llm, logger):
 
     controller = VoiceController(llm, logger)
     pet = PetWindow()
+    scheduler = None
+    if controller.config.tasks.enabled:
+        scheduler = ProactiveScheduler(
+            service=get_task_service(controller.config),
+            config=controller.config.tasks,
+            on_notification=controller.deliver_proactive_notification,
+            can_notify=lambda: (
+                controller.state.current.value == "idle"
+                and not controller.processing
+                and not controller.speaking
+                and not pet.is_fullscreen_paused
+            ),
+            logger=logger,
+        )
 
     # Connect AURA state changes to the desktop pet.
     def on_state_changed(data):
@@ -90,6 +107,8 @@ def voice_mode(llm, logger):
     # Start the voice controller.
     try:
         controller.start()
+        if scheduler is not None:
+            scheduler.start()
 
         # Check whether voice mode has requested an exit.
         timer = QTimer()
@@ -113,6 +132,8 @@ def voice_mode(llm, logger):
         if "timer" in locals():
             timer.stop()
 
+        if scheduler is not None:
+            scheduler.stop()
         controller.stop()
         pet.close()
         controller.events.clear()
@@ -128,18 +149,18 @@ def voice_mode(llm, logger):
 
 
 def main():
-    logger = setup_logger()
+    config = load_config()
+    logger = setup_logger(config)
+    llm = LLMProvider(config=config, logger=logger)
 
     print("\n================================")
     print("       AURA AI ASSISTANT")
     print("================================")
-    print("Model: Qwen3.6 35B")
+    print(f"Model: {config.llm.model}")
     print("\nChoose a mode:")
     print("1. Text mode")
     print("2. Voice mode")
     print("3. Exit")
-
-    llm = LLMProvider()
 
     logger.info("AURA started.")
 

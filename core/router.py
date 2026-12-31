@@ -1,6 +1,8 @@
 import re
 from typing import Optional
 
+from core.config import AURAConfig
+
 from tools.registry import execute_tool
 
 
@@ -101,7 +103,7 @@ def route_lifecycle_command(text: str) -> Optional[str]:
     return None
 
 
-def route_command(text: str) -> Optional[str]:
+def route_command(text: str, config: Optional[AURAConfig] = None) -> Optional[str]:
     normalized = normalize_text(text)
 
     if normalized in ("stop", "stop speaking", "be quiet"):
@@ -131,9 +133,8 @@ def route_command(text: str) -> Optional[str]:
             ]
 
             if normalized in commands:
-                return execute_tool(
-                    "open_application",
-                    {"name": app_name},
-                )
+                if config is None:
+                    return execute_tool("open_application", {"name": app_name})
+                return execute_tool("open_application", {"name": app_name}, config=config)
 
     return None

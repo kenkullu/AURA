@@ -1,4 +1,4 @@
-﻿
+
 from unittest.mock import MagicMock
 
 import pytest
@@ -11,13 +11,13 @@ from core.state import AuraState
 @pytest.fixture
 def controller(monkeypatch):
     monkeypatch.setattr(
-        voice_module, "AudioRecorder", lambda logger: MagicMock()
+        voice_module, "AudioRecorder", lambda logger, config=None: MagicMock()
     )
     monkeypatch.setattr(
-        voice_module, "SpeechToText", lambda logger: MagicMock()
+        voice_module, "SpeechToText", lambda logger, config=None: MagicMock()
     )
     monkeypatch.setattr(
-        voice_module, "TextToSpeech", lambda logger: MagicMock()
+        voice_module, "TextToSpeech", lambda logger, config=None: MagicMock()
     )
     monkeypatch.setattr(
         voice_module, "PushToTalk", lambda **kwargs: MagicMock()

@@ -1,59 +1,43 @@
-# AURA Changelog
+# Changelog
 
+All notable changes to AURA are documented here. This project is under active development.
 
-
-All notable changes to AURA are documented here.
-
-
-
-## [0.1.0] - 2026-12-28
-
-
+## Unreleased
 
 ### Added
 
-\- Local LLM integration through an OpenAI-compatible API.
+- Configurable system prompt and concise spoken-response guidance.
+- Bounded conversation history that keeps complete recent turns.
+- Model-facing tool schemas generated from the same definitions used for runtime argument validation.
+- LLM access to the approved `open_application` tool.
+- Local SQLite task and reminder storage, task tools, reminder listing/cancellation/rescheduling, daily briefing data and deterministic scheduler.
+- Quiet-hour handling, fullscreen/busy-state suppression and combined catch-up reminders.
+- Markdown task export as a one-way snapshot of SQLite data.
+- Sentence-level Piper synthesis and playback.
+- Background preload of Whisper and Piper when voice mode starts.
+- Persistent microphone stream started at voice-mode launch, with a short in-memory pre-roll buffer ready before the first F8 press.
+- Configurable Ctrl+Alt+Shift+Q voice-mode exit chord; ESC no longer exits AURA globally.
+- Best-effort F9 cancellation for active LLM generation and current speech.
+- Temporary test configuration, opt-in integration test marker and hardware-library test stubs.
+- Runtime/development requirements split.
 
-\- Push-to-talk voice interaction using F8.
+### Fixed
 
-\- Speech interruption using F9.
-
-\- Speech-to-text with Faster-Whisper.
-
-\- Text-to-speech with Piper.
-
-\- Desktop companion interface using PySide6.
-
-\- Animated avatar with multiple expressions.
-
-\- 500 phrase-based expression detection cues.
-
-\- SQLite-based memory foundation.
-
-\- Tool execution framework.
-
-\- Application launching support.
-
-\- Configuration through YAML.
-
-\- Automated tests for core components.
-
-
-
-### Improved
-
-\- Voice interaction and assistant state management.
-
-\- Avatar speaking animations and expression handling.
-
-\- Project documentation and setup instructions.
-
-
+- Corrected default provider and removed machine-specific VS Code path from configuration defaults.
+- Passed one loaded configuration through the LLM, tool handler and voice audio components.
+- Isolated EventBus subscriber failures so other callbacks still run.
+- Scoped duplicate tool-call IDs to a user request rather than the lifetime of the process.
+- Made system-information tests portable across operating systems.
+- Removed UTF-8 BOMs from affected text source files.
+- Renamed manual diagnostics so they are not collected as unit tests.
+- Replaced the hard-coded model banner with the configured model ID.
 
 ### Notes
 
-\- Wake-word activation is not enabled by default.
+- True end-to-end LLM token streaming is still planned. Sentence-level TTS begins only after the complete model answer is returned.
+- HTTP request cancellation is best-effort and backend-dependent.
+- The licence/redistribution rights for `assets/memes/ufo.mp4` remain to be verified.
 
-\- Internet access and advanced automation are planned.
+## 0.1.0 - 2026-12-28
 
-\- AURA currently requires a separately running local LLM server.
+- Initial public repository baseline with text and voice modes, local LLM integration, Faster-Whisper, Piper, SQLite memory, tool calling and the animated desktop companion.

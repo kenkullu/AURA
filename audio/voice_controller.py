@@ -12,7 +12,7 @@ from core.events import EventBus
 from core.expression_phrases import detect_expression
 from core.router import route_command, route_lifecycle_command
 from core.state import AuraState, StateManager
-from providers.llm import LLMProvider
+from providers.llm import LLMProvider, LLMRequestCancelled
 
 
 class VoiceController:
@@ -26,22 +26,25 @@ class VoiceController:
         self.logger = logger or logging.getLogger("AURA")
 
         self.llm = llm
+        self.config = llm.config
         self.meme_dir = Path(__file__).resolve().parent.parent / "assets" / "memes"
         self.meme_extensions = {
             ".png", ".jpg", ".jpeg", ".webp", ".gif",
             ".mp4", ".mov", ".mkv", ".avi", ".webm",
         }
-        self.recorder = AudioRecorder(self.logger)
-        self.stt = SpeechToText(self.logger)
-        self.tts = TextToSpeech(self.logger)
+        self.recorder = AudioRecorder(self.logger, config=self.config)
+        self.stt = SpeechToText(self.logger, config=self.config)
+        self.tts = TextToSpeech(self.logger, config=self.config)
 
         self.state = StateManager()
-        self.events = EventBus()
+        self.events = EventBus(self.logger)
 
         self.processing_lock = threading.Lock()
         self.processing = False
         self.speaking = False
+        self.llm_request_active = False
         self.running = False
+        self._preload_thread = None
 
         # stop_event exits voice mode.
         self.stop_event = threading.Event()
@@ -58,6 +61,7 @@ class VoiceController:
             on_exit=self.request_exit,
             on_interrupt=self.interrupt_speech,
             logger=self.logger,
+            exit_shortcut=self.config.assistant.exit_shortcut,
         )
 
     def _transition(self, new_state: AuraState, display_state: Optional[str] = None):
@@ -188,6 +192,7 @@ class VoiceController:
 
         self.shutdown_event.set()
         self.stop_event.set()
+        self.llm.cancel_current_request()
 
         self._transition(AuraState.STOPPING)
 
@@ -205,26 +210,83 @@ class VoiceController:
         self._transition(AuraState.STOPPING)
 
         self.stop_event.set()
+        self.llm.cancel_current_request()
         self.tts.stop()
 
     # ---------- speech control ----------
 
     def interrupt_speech(self):
-        """Interrupt AURA if it is currently speaking."""
+        """Cancel an active model generation and/or stop speech output."""
+        handled = False
+        if self.llm_request_active:
+            self.logger.info("Cancelling active LLM generation.")
+            self.llm.cancel_current_request()
+            handled = True
+        if self.speaking:
+            self.logger.info("Interrupting AURA speech.")
+            self.tts.stop()
+            handled = True
+        if handled:
+            self.events.emit("speech_interrupted", None)
+            print("\nAURA: Response cancelled.")
+        else:
+            self.logger.info("AURA has no active response to cancel.")
 
-        if not self.speaking:
-            self.logger.info(
-                "AURA is not speaking. Nothing to interrupt."
-            )
-            return
+    def _preload_models(self):
+        """Warm STT and TTS in the background to reduce first-use delay."""
+        for label, loader in (("Whisper", self.stt.load_model), ("Piper", self.tts.load_model)):
+            try:
+                loader()
+            except Exception:
+                self.logger.exception("Background %s preload failed; it will retry on first use.", label)
 
-        self.logger.info("Interrupting AURA speech.")
+    def deliver_proactive_notification(self, notification: dict) -> bool:
+        """Speak one scheduler-approved notification when AURA is idle."""
+        from tasks.scheduler import ProactiveScheduler
 
-        self.tts.stop()
+        if (self.state.current != AuraState.IDLE or self.processing or self.speaking
+                or self.stop_event.is_set()):
+            return False
 
-        self.events.emit("speech_interrupted", None)
+        # Reserve the assistant before asking the LLM to phrase the notice so
+        # an F8 press cannot start recording halfway through the notification.
+        self.speaking = True
+        self.llm_request_active = True
+        self._transition(AuraState.THINKING)
+        cancelled = False
+        try:
+            try:
+                message = self.llm.format_proactive_notification(notification)
+            except LLMRequestCancelled:
+                self.logger.info("Proactive notification cancelled by user.")
+                cancelled = True
+                message = ""
+            except Exception:
+                self.logger.exception(
+                    "Could not phrase proactive notification; using deterministic fallback."
+                )
+                message = ProactiveScheduler.format_notification(notification)
+        finally:
+            self.llm_request_active = False
 
-        print("\nAURA: Speech interrupted.")
+        if cancelled or self.stop_event.is_set():
+            self.speaking = False
+            if not self.stop_event.is_set():
+                self._transition(AuraState.IDLE)
+            return False
+
+        self.events.emit("proactive_notification", {"message": message, "data": notification})
+        print(f"\nAURA: {message}")
+        self._transition(AuraState.SPEAKING)
+        self.events.emit("speech_started", None)
+        try:
+            self.tts.speak(message)
+            return not self.tts.stop_event.is_set()
+        finally:
+            self.speaking = False
+            self.events.emit("speech_finished", None)
+            if not self.stop_event.is_set():
+                self._transition(AuraState.IDLE)
 
     def start_recording(self):
         if not self.running:
@@ -233,9 +295,9 @@ class VoiceController:
         if self.stop_event.is_set():
             return
 
-        if self.processing:
+        if self.processing or self.speaking:
             self.logger.warning(
-                "AURA is still processing the previous request."
+                "AURA is busy. Press F9 to cancel the current response before speaking."
             )
             return
 
@@ -396,7 +458,7 @@ class VoiceController:
                     response = self._route_meme_command(recognized_text)
 
                     if response is None:
-                        response = route_command(recognized_text)
+                        response = route_command(recognized_text, config=self.config)
 
                     if response == "stop":
                         self.tts.stop()
@@ -411,8 +473,11 @@ class VoiceController:
 
                     else:
                         print("\nAURA: Thinking...")
-
-                        response = self.llm.chat(recognized_text)
+                        self.llm_request_active = True
+                        try:
+                            response = self.llm.chat(recognized_text)
+                        finally:
+                            self.llm_request_active = False
 
             if self.stop_event.is_set():
                 return
@@ -446,20 +511,14 @@ class VoiceController:
 
                 self.events.emit("speech_finished", None)
 
+        except LLMRequestCancelled:
+            self.llm_request_active = False
+            self.events.emit("response_cancelled", None)
+            print("\nAURA: Generation cancelled.")
         except Exception:
-            self.logger.exception(
-                "Voice processing failed."
-            )
-
-            self.events.emit(
-                "voice_error",
-                "Voice processing failed",
-            )
-
-            print(
-                "\nAURA: Something went wrong. "
-                "Check logs/aura.log."
-            )
+            self.logger.exception("Voice processing failed.")
+            self.events.emit("voice_error", "Voice processing failed")
+            print("\nAURA: Something went wrong. Check logs/aura.log.")
 
         finally:
             self.speaking = False
@@ -488,15 +547,32 @@ class VoiceController:
             "AURA voice controller starting."
         )
 
+        # Start the persistent microphone stream before enabling the global F8
+        # listener so the 250 ms pre-roll buffer is already populated for the
+        # first utterance. Audio stays in a short in-memory ring buffer until F8.
+        try:
+            self.recorder.start()
+        except Exception:
+            self.logger.exception(
+                "Could not prestart the microphone stream; F8 will retry on demand."
+            )
+
         self.listener.start()
+        self._preload_thread = threading.Thread(
+            target=self._preload_models,
+            name="AURA-model-preload",
+            daemon=True,
+        )
+        self._preload_thread.start()
 
         print("\n================================")
         print("       AURA VOICE MODE")
         print("================================")
         print("Hold F8 to speak.")
         print("Release F8 when finished.")
-        print("Press F9 to interrupt AURA.")
-        print("Press ESC or CTRL + C to exit.")
+        print("Press F9 to cancel AURA's current response.")
+        print(f"Press {self.config.assistant.exit_shortcut.upper()} to exit voice mode.")
+        print("ESC is left available to the active application.")
         print("--------------------------------")
 
     def stop(self):
@@ -509,6 +585,7 @@ class VoiceController:
         self._transition(AuraState.STOPPING)
 
         self.listener.stop()
+        self.llm.cancel_current_request()
         self.tts.stop()
         self.recorder.close()
 

@@ -207,6 +207,11 @@ class PetWindow(QWidget):
         if name == "error":
             self._override = None
 
+    @property
+    def is_fullscreen_paused(self) -> bool:
+        """Whether the pet has detected a foreground fullscreen application."""
+        return self._paused_fullscreen
+
     # ---------- memes ----------
     def available_memes(self) -> list[str]:
         """Return meme names discovered from assets/memes filenames."""

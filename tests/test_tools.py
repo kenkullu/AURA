@@ -1,3 +1,5 @@
+import platform
+
 import pytest
 from unittest.mock import patch
 
@@ -23,7 +25,7 @@ def test_memory(monkeypatch, tmp_path):
     monkeypatch.setattr(
         registry,
         "get_memory_service",
-        lambda: service
+        lambda config=None: service
     )
 
     return service
@@ -48,7 +50,7 @@ def test_current_time():
 def test_system_info():
     result = execute_tool("get_system_info", {})
 
-    assert result["system"] == "Windows"
+    assert result["system"] == platform.system()
     assert "ram_total_gb" in result
 
 

@@ -67,16 +67,22 @@ def test_invalid_json_rejected(handler):
     assert output["success"] is False
 
 
-def test_duplicate_call_rejected(handler):
+def test_duplicate_call_rejected_within_one_request(handler):
     call = make_call("get_current_time")
+    results = handler.execute_tool_calls([call, call])
+    first = json.loads(results[0]["content"])
+    second = json.loads(results[1]["content"])
+    assert first["success"] is True
+    assert second["success"] is False
+    assert "Duplicate" in second["error"]
 
-    handler.execute_tool_calls([call])
-    results = handler.execute_tool_calls([call])
 
-    output = json.loads(results[0]["content"])
-
-    assert output["success"] is False
-    assert "Duplicate" in output["error"]
+def test_tool_call_ids_can_be_reused_for_a_later_user_request(handler):
+    call = make_call("get_current_time", call_id="reused_id")
+    first = handler.execute_tool_calls([call])
+    second = handler.execute_tool_calls([call])
+    assert json.loads(first[0]["content"])["success"] is True
+    assert json.loads(second[0]["content"])["success"] is True
 
 
 def test_too_many_calls_rejected(handler):

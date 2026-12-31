@@ -7,14 +7,14 @@ import numpy as np
 import sounddevice as sd
 from faster_whisper import WhisperModel
 
-from core.config import load_config
+from core.config import AURAConfig, load_config
 
 
 class SpeechToText:
     """Handles microphone recording and English speech recognition."""
 
-    def __init__(self, logger: Optional[logging.Logger] = None):
-        self.config = load_config()
+    def __init__(self, logger: Optional[logging.Logger] = None, config: Optional[AURAConfig] = None):
+        self.config = config or load_config()
         self.audio_config = self.config.audio
         self.stt_config = self.audio_config.stt
 

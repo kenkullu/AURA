@@ -1,4 +1,4 @@
-﻿import numpy as np
+import numpy as np
 import sounddevice as sd
 
 from core.config import load_config

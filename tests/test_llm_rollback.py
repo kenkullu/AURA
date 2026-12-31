@@ -7,6 +7,7 @@ def test_history_restored_after_api_failure(monkeypatch):
     llm = LLMProvider()
 
     llm.messages = [
+        {"role": "system", "content": llm.config.llm.system_prompt},
         {"role": "user", "content": "Previous question"},
         {"role": "assistant", "content": "Previous answer"}
     ]
@@ -57,6 +58,7 @@ def test_history_preserved_after_success(monkeypatch):
     llm = LLMProvider()
 
     llm.messages = [
+        {"role": "system", "content": llm.config.llm.system_prompt},
         {"role": "user", "content": "Previous question"},
         {"role": "assistant", "content": "Previous answer"}
     ]
