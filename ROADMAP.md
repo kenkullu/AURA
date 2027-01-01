@@ -247,18 +247,18 @@ Google and Outlook are intentionally postponed until local tasks and reminders a
 
 # Phase 8: Wake-Word Activation
 
-**Status: Experimental groundwork only**
+**Status: Runtime integrated and unit-tested; custom model and hardware testing pending**
 
 - [x] Wake-word recording dataset preparation.
 - [x] Positive and negative recording collection.
 - [ ] Custom wake-word model training.
 - [ ] False activation reduction.
 - [ ] Missed activation reduction.
-- [ ] Background wake-word detection.
+- [ ] Background wake-word detection (code complete; not tested on a real microphone).
 - [ ] Reliable always-listening microphone lifecycle.
 - [ ] CPU and memory optimization.
 
-Target phrase: **"Hey AURA"**. Wake-word activation remains disabled until false-trigger behaviour is tested.
+Target phrase: to be confirmed from the recorded dataset (this roadmap previously said **"Hey AURA"**). Wake-word activation remains disabled until false-trigger behaviour is tested.
 
 # Phase 9: Computer and Application Control
 

@@ -192,7 +192,7 @@ AURA/
 - The proactive scheduler runs only while AURA voice mode is open.
 - Active-call detection is not implemented. Fullscreen and AURA-busy states are currently used to suppress interruptions.
 - Google Calendar, Outlook and ICS imports are not implemented.
-- Wake-word dataset groundwork exists, but background wake-word activation is not enabled.
+- Wake-word detection is integrated but disabled by default; a custom model must still be trained and tested. See [docs/WAKEWORD.md](docs/WAKEWORD.md).
 - Browser automation, computer vision, advanced workflow automation and packaged distribution remain future work.
 - The redistribution licence for `assets/memes/ufo.mp4` still needs confirmation before public redistribution.
 
