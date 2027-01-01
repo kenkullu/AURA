@@ -8,6 +8,7 @@ from audio.push_to_talk import PushToTalk
 from audio.recorder import AudioRecorder
 from audio.stt import SpeechToText
 from audio.tts import TextToSpeech
+from audio.wakeword import WakeWordDetector
 from core.events import EventBus
 from core.expression_phrases import detect_expression
 from core.router import route_command, route_lifecycle_command
@@ -54,6 +55,13 @@ class VoiceController:
 
         # Full shutdown always requires explicit confirmation.
         self.shutdown_pending = False
+
+        # Who owns the current recording: None, "ptt" or "wake".
+        self.recording_source = None
+        self._recording_lock = threading.RLock()
+        self._command_from_wake = False
+        self._woke_from_standby = False
+        self.wake_detector = None
 
         self.listener = PushToTalk(
             on_start=self.start_recording,
@@ -217,7 +225,7 @@ class VoiceController:
 
     def interrupt_speech(self):
         """Cancel an active model generation and/or stop speech output."""
-        handled = False
+        handled = self.cancel_wake_recording()
         if self.llm_request_active:
             self.logger.info("Cancelling active LLM generation.")
             self.llm.cancel_current_request()
@@ -288,6 +296,87 @@ class VoiceController:
             if not self.stop_event.is_set():
                 self._transition(AuraState.IDLE)
 
+    # ---------- wake word ----------
+
+    def set_wake_word_enabled(self, enabled: bool):
+        """Enable or disable hands-free activation at runtime."""
+        if not enabled:
+            if self.wake_detector is not None:
+                self.wake_detector.stop()
+            self.cancel_wake_recording()
+            return
+        if not self.running or self.stop_event.is_set():
+            return
+        if self.wake_detector is None:
+            self.wake_detector = WakeWordDetector(
+                self.recorder, self.config.wakeword, self.config.audio,
+                can_detect=self._can_detect_wake_word,
+                on_wake=self.activate_from_wake_word,
+                is_capturing=lambda: self.recording_source == "wake",
+                on_command_end=self._finish_wake_recording,
+                on_status=lambda status: self.events.emit("wake_status_changed", {"status": status}),
+                logger=self.logger,
+            )
+        self.wake_detector.start()
+
+    def _can_detect_wake_word(self) -> bool:
+        return (
+            self.running
+            and not self.stop_event.is_set()
+            and not self.processing
+            and not self.speaking
+            and self.recording_source is None
+            and self.state.current in (AuraState.IDLE, AuraState.STANDBY)
+        )
+
+    def activate_from_wake_word(self) -> bool:
+        with self._recording_lock:
+            if not self._can_detect_wake_word():
+                return False
+            from_standby = self.state.current == AuraState.STANDBY
+            if from_standby:
+                self.wake_up()
+            try:
+                self.recorder.start_recording()
+            except Exception:
+                self.logger.exception("Could not start recording after wake word.")
+                self.events.emit("voice_error", "Microphone error")
+                return False
+            self.recording_source = "wake"
+            self._woke_from_standby = from_standby
+            self._transition(AuraState.LISTENING)
+        self.events.emit("wake_word_detected", None)
+        self.events.emit("listening_started", None)
+        print("\nAURA: Listening...")
+        return True
+
+    def _finish_wake_recording(self, result: str):
+        if result == "cancel":
+            self.cancel_wake_recording()
+            return
+        with self._recording_lock:
+            if self.recording_source == "wake":
+                self._command_from_wake = True
+                self._begin_processing()
+
+    def cancel_wake_recording(self) -> bool:
+        """Discard a hands-free recording without transcribing it."""
+        with self._recording_lock:
+            if self.recording_source != "wake":
+                return False
+            self.recorder.stop_recording()
+            self.recording_source = None
+            if not self.stop_event.is_set():
+                self._transition(AuraState.STANDBY if self._woke_from_standby else AuraState.IDLE)
+            return True
+
+    @staticmethod
+    def _strip_wake_phrase(text: str) -> str:
+        """Drop a leading wake phrase that the pre-roll may have captured."""
+        stripped = re.sub(r"^\s*(?:hey\s+)?(?:aura|ora|aroa|ahura)\b[\s,.!?:-]*", "", text,
+                          flags=re.IGNORECASE)
+        return stripped or text
+
     def start_recording(self):
         if not self.running:
             return
@@ -295,6 +384,14 @@ class VoiceController:
         if self.stop_event.is_set():
             return
 
+        with self._recording_lock:
+            if self.recording_source == "wake":
+                # F8 takes over: releasing the key now ends the command.
+                self.recording_source = "ptt"
+                return
+            self._start_push_to_talk()
+
+    def _start_push_to_talk(self):
         if self.processing or self.speaking:
             self.logger.warning(
                 "AURA is busy. Press F9 to cancel the current response before speaking."
@@ -307,6 +404,7 @@ class VoiceController:
 
         try:
             self.recorder.start_recording()
+            self.recording_source = "ptt"
 
             self._transition(AuraState.LISTENING)
 
@@ -326,6 +424,14 @@ class VoiceController:
             )
 
     def stop_recording(self):
+        """F8 release."""
+        with self._recording_lock:
+            if self.recording_source == "wake":
+                return
+            self._command_from_wake = False
+            self._begin_processing()
+
+    def _begin_processing(self):
         if not self.running or self.stop_event.is_set():
             return
 
@@ -333,6 +439,7 @@ class VoiceController:
             return
 
         self.processing = True
+        self.recording_source = None
 
         self._transition(AuraState.THINKING)
 
@@ -399,6 +506,8 @@ class VoiceController:
             print("AURA: Recognizing speech...")
 
             recognized_text = self.stt.transcribe(audio)
+            if self._command_from_wake and recognized_text:
+                recognized_text = self._strip_wake_phrase(recognized_text)
 
             if self.stop_event.is_set():
                 return
@@ -565,6 +674,9 @@ class VoiceController:
         )
         self._preload_thread.start()
 
+        if self.config.assistant.wake_word_enabled is True:
+            self.set_wake_word_enabled(True)
+
         print("\n================================")
         print("       AURA VOICE MODE")
         print("================================")
@@ -585,6 +697,9 @@ class VoiceController:
         self._transition(AuraState.STOPPING)
 
         self.listener.stop()
+        if self.wake_detector is not None:
+            self.wake_detector.stop()
+        self.recording_source = None
         self.llm.cancel_current_request()
         self.tts.stop()
         self.recorder.close()

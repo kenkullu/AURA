@@ -93,6 +93,23 @@ class AssistantConfig(BaseModel):
     exit_shortcut: str = "ctrl+alt+shift+q"
 
 
+class WakeWordConfig(BaseModel):
+    """Detector tuning. Enable it with assistant.wake_word_enabled."""
+
+    model_path: str = "models/wakeword/custom/aura_wakeword.onnx"
+    threshold: Optional[float] = Field(default=None, gt=0, lt=1)  # None: use model metadata
+    patience: int = Field(default=2, ge=1, le=10)
+    smoothing: int = Field(default=1, ge=1, le=10)
+    cooldown_seconds: float = Field(default=2.0, ge=0, le=30)
+    resume_delay_seconds: float = Field(default=0.5, ge=0, le=5)
+    silence_seconds: float = Field(default=0.9, gt=0, le=5)
+    start_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    max_command_seconds: float = Field(default=15.0, gt=1, le=60)
+    vad_threshold: float = Field(default=0.5, gt=0, lt=1)
+    stall_seconds: float = Field(default=3.0, ge=1, le=60)
+    debug: bool = False
+
+
 class MemoryConfig(BaseModel):
     enabled: bool = True
     database_path: str = "database/aura.db"
@@ -128,6 +145,7 @@ class AURAConfig(BaseModel):
     audio: AudioConfig = Field(default_factory=AudioConfig)
     applications: ApplicationsConfig = Field(default_factory=ApplicationsConfig)
     assistant: AssistantConfig = Field(default_factory=AssistantConfig)
+    wakeword: WakeWordConfig = Field(default_factory=WakeWordConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     tasks: TasksConfig = Field(default_factory=TasksConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)

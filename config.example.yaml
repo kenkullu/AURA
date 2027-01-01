@@ -53,6 +53,21 @@ assistant:
   max_tool_iterations: 3
   exit_shortcut: "ctrl+alt+shift+q"
 
+# Tuning only. Turn detection on with assistant.wake_word_enabled.
+wakeword:
+  model_path: "models/wakeword/custom/aura_wakeword.onnx"
+  threshold: null            # null = calibrated value from model_metadata.json
+  patience: 2                # consecutive 80 ms frames above threshold
+  smoothing: 1
+  cooldown_seconds: 2.0
+  resume_delay_seconds: 0.5  # wait after AURA stops speaking
+  silence_seconds: 0.9       # ends a hands-free command
+  start_timeout_seconds: 5.0
+  max_command_seconds: 15.0
+  vad_threshold: 0.5
+  stall_seconds: 3.0         # restart the microphone after this much silence from the driver
+  debug: false               # logs scores, never audio
+
 memory:
   enabled: true
   database_path: "database/aura.db"

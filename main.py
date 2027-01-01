@@ -95,7 +95,14 @@ def voice_mode(llm, logger):
         on_meme_stop_requested,
     )
 
+    def on_wake_status(data):
+        if data and "status" in data:
+            pet.bridge.wake_status.emit(data["status"])
+
+    controller.events.subscribe("wake_status_changed", on_wake_status)
+
     # Connect desktop pet controls to AURA.
+    pet.wake_word_toggled.connect(controller.set_wake_word_enabled)
     pet.standby_requested.connect(controller.enter_standby)
     pet.wake_requested.connect(controller.wake_up)
     pet.quit_requested.connect(controller.request_exit)

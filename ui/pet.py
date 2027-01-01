@@ -16,7 +16,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication, QPainter, QPixmap, QTransform
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from ui.meme_player import MemePlayer
@@ -67,6 +67,7 @@ class PetBridge(QObject):
     toggle_visible = Signal()
     play_meme = Signal(str)
     stop_meme = Signal()
+    wake_status = Signal(str)
 
     def set_state(self, name: str) -> None:
         self.state.emit(str(name).lower())
@@ -97,6 +98,7 @@ class PetWindow(QWidget):
     standby_requested = Signal()
     wake_requested = Signal()
     quit_requested = Signal()
+    wake_word_toggled = Signal(bool)
     idle_long = Signal()      # emitted once after idle_seconds of idling (3D-mode hook later)
 
     def __init__(self, asset_dir=ASSET_DIR, pet_height=260, idle_seconds=150):
@@ -152,6 +154,9 @@ class PetWindow(QWidget):
         self.bridge.toggle_visible.connect(self._toggle_visible)
         self.bridge.play_meme.connect(self.play_meme)
         self.bridge.stop_meme.connect(self.stop_meme)
+        self.bridge.wake_status.connect(self.set_wake_status)
+        self._wake_status = "stopped"
+        self.set_wake_status("stopped")
 
         # Meme playback is isolated from the avatar's normal expression system.
         self.meme_player = MemePlayer(parent=self)
@@ -211,6 +216,20 @@ class PetWindow(QWidget):
     def is_fullscreen_paused(self) -> bool:
         """Whether the pet has detected a foreground fullscreen application."""
         return self._paused_fullscreen
+
+    def set_wake_status(self, status: str) -> None:
+        """Show whether the microphone is being monitored for the wake word."""
+        self._wake_status = status
+        self.setToolTip({
+            "stopped": "Wake word off (hold F8 to talk)",
+            "starting": "Wake word starting",
+            "listening": "Listening for the wake word",
+            "suppressed": "Wake word paused",
+            "wake_detected": "Wake word detected",
+            "activating": "Wake word detected",
+            "error": "Wake word error (hold F8 to talk)",
+        }.get(status, status))
+        self.update()
 
     # ---------- memes ----------
     def available_memes(self) -> list[str]:
@@ -470,6 +489,12 @@ class PetWindow(QWidget):
         p.scale(sx, sy)
         p.translate(-self.width() / 2, -self.height())
         p.drawPixmap(int(x), int(y), pix)
+        dot = {"listening": "#2ecc71", "error": "#e74c3c"}.get(self._wake_status)
+        if dot:  # green: monitoring for the wake word, red: detector problem
+            p.resetTransform()
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(dot))
+            p.drawEllipse(self.width() - 14, self.height() - 14, 9, 9)
         p.end()
 
     # ---------- mouse ----------
@@ -511,6 +536,9 @@ class PetWindow(QWidget):
             m.addAction("Wake up").triggered.connect(self.wake_requested.emit)
         else:
             m.addAction("Standby").triggered.connect(self.standby_requested.emit)
+        wake_on = self._wake_status != "stopped"
+        m.addAction("Disable wake word" if wake_on else "Enable wake word").triggered.connect(
+            lambda _=False: self.wake_word_toggled.emit(not wake_on))
         m.addAction("Open dashboard").triggered.connect(self.dashboard_requested.emit)
 
         gallery = m.addMenu("Meme gallery")
