@@ -18,6 +18,8 @@ class AudioRecorder:
         self.stream = None
         self.audio_chunks = []
         self.lock = threading.RLock()
+        self._stream_lock = threading.RLock()  # open/close only, never the callback
+        self._listeners = []
         self.recording = False
         self.pre_roll_seconds = 0.25
         self._pre_roll = deque()
@@ -28,6 +30,11 @@ class AudioRecorder:
         if status:
             self.logger.warning("Microphone status: %s", status)
         chunk = indata.copy()
+        for listener in list(self._listeners):
+            try:
+                listener(chunk)
+            except Exception:
+                self.logger.exception("Microphone listener failed.")
         with self.lock:
             if self.recording:
                 self.audio_chunks.append(chunk)
@@ -38,7 +45,43 @@ class AudioRecorder:
                     removed = self._pre_roll.popleft()
                     self._pre_roll_samples -= len(removed)
 
+    def add_listener(self, listener):
+        """Receive a copy of every block. Listeners must return immediately."""
+        if listener not in self._listeners:
+            self._listeners.append(listener)
+
+    def remove_listener(self, listener):
+        if listener in self._listeners:
+            self._listeners.remove(listener)
+
+    def restart(self) -> bool:
+        """Close and reopen the stream after a failure.
+
+        Uses only the public sounddevice API, so PortAudio does not rescan its
+        device list: a newly plugged or re-plugged device may need an AURA restart.
+        Returns False, doing nothing, while a recording is in progress.
+        """
+        with self._stream_lock:
+            with self.lock:
+                if self.recording:
+                    return False
+                stream, self.stream = self.stream, None
+                self._pre_roll.clear()
+                self._pre_roll_samples = 0
+            if stream is not None:
+                for action in (stream.stop, stream.close):
+                    try:
+                        action()
+                    except Exception:
+                        self.logger.warning("Error while closing the old microphone stream.")
+            self._ensure_stream()
+            return True
+
     def _ensure_stream(self):
+        with self._stream_lock:
+            self._open_stream()
+
+    def _open_stream(self):
         if self.stream is not None:
             return
         stream = sd.InputStream(
